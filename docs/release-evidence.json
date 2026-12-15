@@ -1,0 +1,38 @@
+{
+  "organization": "JayHackPro®",
+  "asOf": "2026-12-15T16:47:13.223791+00:00",
+  "scope": "These records identify two npm archives. Matching a checksum or registry signature does not establish safety. Do not install or run these versions.",
+  "registryKeys": "https://registry.npmjs.org/-/npm/v1/keys",
+  "releases": [
+    {
+      "name": "jaysift",
+      "version": "1.5.0",
+      "advisory": "https://github.com/advisories/GHSA-pv6m-32xh-4r4w",
+      "commit": "a5226e40196b80b72ad967ad5a036ec4ab49ee8e",
+      "source": "https://github.com/JayHackPro/JaySift/commit/a5226e40196b80b72ad967ad5a036ec4ab49ee8e",
+      "matchedFiles": 21,
+      "archiveSha256": "debde77fb9654a8b49a743d9abd8968bc8e76b9cda83a9be04df28828ad5f39e",
+      "archiveBytes": 51885,
+      "registrySignature": {
+        "message": "jaysift@1.5.0:sha512-f80CSWy8zgZoiGRL1xardopTCjNsthHf1bF4+10lM+kkDfnWreJtr74xHyyshK7HWj3ku5y1uivufJGr9NtATQ==",
+        "keyId": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+        "signatureBase64": "MEUCIC2jM65Ih5v1VFymO9Bexp4sG8/ZDyjpEA0d/dEHSoodAiEAlHk5C2SeyPwS/2VJ8F1NME0prM+J8YglVZLNSY0To+Q="
+      }
+    },
+    {
+      "name": "@jayhackpro/jayshield",
+      "version": "1.2.1",
+      "advisory": "https://github.com/advisories/GHSA-9r6j-mj8j-37g7",
+      "commit": "890438f972c683cac285193d3bffab8fbd383a66",
+      "source": "https://github.com/JayHackPro/JaySift/commit/890438f972c683cac285193d3bffab8fbd383a66",
+      "matchedFiles": 16,
+      "archiveSha256": "22ce9e1bb07133bf9bb458ffc3b21c608192378cccb0c65bc6d6bd72728324a1",
+      "archiveBytes": 27036,
+      "registrySignature": {
+        "message": "@jayhackpro/jayshield@1.2.1:sha512-fA3Xqbr1AUgVP26Q1JHYDOXuj3oRqCx26SJO3YzApiem9HAgEcooJm3xBkInjdG5trGDc3/VdPhQWpEP3s/OMQ==",
+        "keyId": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+        "signatureBase64": "MEYCIQD7yj/tchB3cWSKT3YPYUurKERyU0j1G1W1jCiuQ1FgVgIhAJSJXsiFgherRKczXaTyn3N3LHjGpJV8PtoWcIPhH4qi"
+      }
+    }
+  ]
+}
