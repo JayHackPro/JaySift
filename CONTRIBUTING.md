@@ -1,43 +1,21 @@
 # Contributing to JaySift
 
-Thanks for helping make the web a safer place. Contributions are welcome,
-especially new detection rules.
+Read the [security notice](SECURITY.md) before working with this repository. While the review is open, please use existing reports and source code. Don't install the scanner or run its test suite to reproduce a bug.
 
-## Getting set up
+## Report a false positive
 
-```bash
-git clone https://github.com/JayHackPro/JaySift.git
-cd JaySift
-npm test
-```
+Include the JaySift version, the rule ID and the type of file it flagged. If a public release of a plugin or theme triggered the finding, link to that release and give the path within it. Explain what the flagged code does.
 
-There are no dependencies to install. JaySift runs on Node 18 and newer.
+For example, a useful report might say that a rule flagged a PHP example in a plugin's `readme.txt`. The filename and rule ID help us distinguish a documentation example from a finding in the plugin itself.
 
-## Adding a detection rule
+Check reports for private paths, credentials and source excerpts before sharing them. Send suspected vulnerabilities and sensitive reports [privately](SECURITY.md#reporting-a-vulnerability).
 
-1. Open [`src/rules.js`](src/rules.js) and add a rule object. Give it a stable
-   id, an honest severity, the file kinds it applies to, a pattern, a one
-   sentence description, and a reference or two.
-2. Aim for high signal. A good rule catches a whole technique, not one strain,
-   and rarely fires on clean code. When a pattern is common in real software,
-   choose a lower severity or require a stronger combination.
-3. Add a test in [`test/rules.test.mjs`](test/rules.test.mjs): one case that a
-   real payload is caught, and confirm clean code is left alone.
-4. Run `npm test` and open a pull request.
+## Propose a change
 
-## Adding a heuristic
+Keep the patch focused on one behavior. Explain what happened before the change and what a maintainer should expect afterward. Mention changes to JSON fields, exit codes or quarantine behavior in the pull request.
 
-Heuristics look at shape and context rather than a fixed string, and live in
-[`src/heuristics.js`](src/heuristics.js). Keep them conservative, since unusual
-code is not always hostile, and cover both the positive case and a clean case in
-the tests.
+- Give each rule a stable ID, file types, a severity level and a reference. Describe what it matches and why you chose that severity.
+- For a regression test, use a small, harmless example and a similar file that should pass. Don't attach live malware or a customer's files.
+- Keep runtime dependencies out of the scanner. Follow the existing JavaScript style and preserve the license and author notices.
 
-## Style
-
-- Zero runtime dependencies. A security tool should be small enough to read.
-- Plain, readable JavaScript with clear names.
-- Every source file keeps the brand notice at the top.
-
-## Reporting a security issue
-
-Please see [SECURITY.md](SECURITY.md) and report privately first.
+The [signature rules](src/rules.js) match known patterns. The [heuristics](src/heuristics.js) also consider a file's location and contents. See the [rule tests](test/rules.test.mjs) and [heuristic tests](test/heuristics.test.mjs) for examples.
