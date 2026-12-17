@@ -12,7 +12,8 @@ const php = (...lines) => "<?php\n" + lines.join("\n") + "\n";
 const CALL = "php.call_by_name";
 const CALLBACK = "php.callback_by_name";
 const flagged = (body, id) => idsFor("x.php", body).includes(id);
-const quiet = (body) => !flagged(body, CALL) && !flagged(body, CALLBACK);
+const CHOSEN = "php.request_chosen_function";
+const quiet = (body) => !flagged(body, CALL) && !flagged(body, CALLBACK) && !flagged(body, CHOSEN);
 
 // ----- a name joined from pieces, then called
 
@@ -319,4 +320,69 @@ test("a call at the end of a long file of ordinary code is still found", () => {
     const body = "<?php\n" + filler.repeat(Math.ceil(600000 / filler.length)) + tail;
     assert.ok(flagged(body, CALL), filler.trim());
   }
+});
+
+// ----- a name the visitor sends
+
+test("a function the request names, called on request input, is caught", () => {
+  const found = scanned("x.php", php("$f = $_GET['f'];", "$f($_GET['c']);"), { includeEvidence: true }).find((f) => f.id === CHOSEN);
+  assert.ok(found);
+  assert.equal(found.severity, "high");
+  assert.equal(found.category, "backdoor");
+  assert.equal(found.line, 3);
+  assert.equal(found.evidence, "$f($_GET['c']);");
+});
+
+test("the request's name is followed through copies, defaults, decoding and loops", () => {
+  for (const body of [
+    php("$f = $_REQUEST['f']; $x = $_REQUEST['c'];", "$f($x);"),
+    php("$f = $_POST['f'] ?? 'trim';", "$f($_POST['c']);"),
+    php("$f = isset($_POST['f']) ? $_POST['f'] : 'trim';", "$f($_POST['c']);"),
+    php("$f = $_POST['f'] ?: 'trim';", "$f($_POST['c']);"),
+    php("$f = (string) $_COOKIE['f'];", "$f($_COOKIE['c']);"),
+    php("$f = base64_decode($_POST['f']);", "$g = $f;", "$g(base64_decode($_POST['c']));"),
+    php("$f = $_SERVER['HTTP_X_F'];", "$f($_SERVER['HTTP_X_C']);"),
+    php("$p = $_POST;", "$p['f']($p['c']);"),
+    php("$c = $_POST['c'];", "$_POST['f']($c);"),
+    php("($_POST['f'])($_POST['c']);"),
+    php("foreach ($_GET as $f => $c) $f($c);"),
+    php("if (function_exists($f = $_GET['f'])) { $f($_GET['c']); }"),
+    php("$f = $_GET['f'];", "$go = function ($c) use ($f) { return $f($_GET[$c]); };"),
+    php("$f = $_GET['f'];", "array_map($f, (array) $_GET['c']);"),
+    php("array_filter((array) $_POST['c'], $_POST['f']);")
+  ]) assert.ok(flagged(body, CHOSEN), body);
+});
+
+test("a name that is checked against a fixed one or a list stays quiet", () => {
+  for (const body of [
+    php("$f = $_GET['f'];", "if (in_array($f, array('trim', 'ucfirst'), true)) echo $f($_GET['c']);"),
+    php("$f = $_GET['f'];", "if (!array_key_exists($f, $known)) exit;", "echo $f($_GET['c']);"),
+    php("$f = $_GET['f'];", "if (isset($known[$f])) echo $f($_GET['c']);"),
+    php("$f = $_GET['f'];", "if (isset($this->known[$f])) echo $f($_GET['c']);"),
+    php("$f = $_GET['f'];", "if ($f === 'trim' || $f === 'ucfirst') echo $f($_GET['c']);"),
+    php("$f = $_GET['f'];", "if ('trim' !== $f) exit;", "echo $f($_GET['c']);")
+  ]) assert.ok(quiet(body), body);
+});
+
+test("comparing the name with nothing is not a check", () => {
+  assert.ok(flagged(php("$f = $_GET['f'];", "if ($f != '') $f($_GET['c']);"), CHOSEN));
+});
+
+test("a name the request only completes, cleans or tests, and one called on the site's own data, stay quiet", () => {
+  for (const body of [
+    php("$f = 'acme_page_' . $_GET['tab'];", "$f($_GET['c']);"),
+    php("$f = sanitize_key($_GET['action']);", "$f($_GET['c']);"),
+    php("$f = $_GET['long'] ? 'acme_long' : 'acme_short';", "echo $f($_GET['c']);"),
+    php("$f = $_GET['f'];", "$f = 'trim';", "echo $f($_GET['c']);"),
+    php("$f = $_GET['f'];", "$f($rows);"),
+    php("$f = $_GET['f'];", "echo $report->$f($_GET['c']);", "$x = new $f($_GET['c']);"),
+    php("function acme() { $f = $_GET['f']; }", "$f($_GET['c']);")
+  ]) assert.ok(quiet(body), body);
+});
+
+test("a call that already has a rule of its own is reported once", () => {
+  for (const [body, id] of [
+    [php("$_GET['f']($_GET['c']);"), "php.variable_function_input"],
+    [php("call_user_func($_GET['f'], $_GET['c']);"), "php.call_user_func_input"]
+  ]) assert.deepEqual(idsFor("x.php", body), [id]);
 });
