@@ -1,8 +1,8 @@
 # JaySift security advisories
 
-Last checked 16 December 2026 (UTC+8)
+Last checked 17 December 2026 (UTC+8)
 
-GitHub issued malware advisories for two npm releases. **Do not install or run either package.** Neither advisory lists a patched version.
+GitHub’s advisories identify the two npm packages below. **Do not install or run either version.** Neither advisory lists a patched release.
 
 | Affected package | Advisory |
 | --- | --- |
@@ -21,7 +21,9 @@ We removed `jaysift-1.5.0.tgz` from the GitHub release. It matched the affected 
 
 ## Review status
 
-GitHub Support referred our 1.5.0 appeal to npm Trust & Safety on 7 December 2026. On 16 December we submitted the archive comparisons and asked whether the review also covers 1.2.1. Both advisories remain in effect. We haven't verified 1.4.1 as a safe alternative.
+GitHub Support referred our 1.5.0 appeal to npm Trust & Safety on 7 December 2026. On 16 December we submitted the archive comparisons and asked whether the review also covers 1.2.1.
+
+On 17 December we [challenged both classifications](https://www.jayhackpro.com/trust#evidence). We asked npm to assign a different analyst to review each release, identify the behavior behind each finding and correct any unsupported classification. Both advisories remain in effect. We haven't verified 1.4.1 as a safe alternative.
 
 ## Archive checks
 
@@ -32,7 +34,13 @@ We verified the npm registry signatures and checked each retained archive agains
 | 1.5.0 | [`a5226e4`](https://github.com/JayHackPro/JaySift/commit/a5226e40196b80b72ad967ad5a036ec4ab49ee8e) | 21 of 21 |
 | 1.2.1 | [`890438f`](https://github.com/JayHackPro/JaySift/commit/890438f972c683cac285193d3bffab8fbd383a66) | 16 of 16 |
 
-The [archive checksums and registry signatures](docs/release-evidence.json) identify what shipped. Matching source files can't establish that a package is safe to run or explain why it was flagged.
+The [archive checksums and registry signatures](docs/release-evidence.json) identify what shipped. Neither package declares an install script or runtime dependencies. We found no code that sends scanned files over the network. Both releases include an optional diagnostic that writes test files. The advisories don’t say what triggered the flags. We reviewed the source without running either package. File matches alone cannot establish that a package is safe.
+
+## Reading an earlier scan
+
+Both versions could report zero findings after reading zero files. Check the number of files scanned before relying on a report. Reports may contain source excerpts. Keep them private.
+
+The restore command could overwrite a newer file at the same path. Keep any existing vault and its manifest together. Compare a separate copy with your backups before recovering files.
 
 ## Reporting a vulnerability
 
