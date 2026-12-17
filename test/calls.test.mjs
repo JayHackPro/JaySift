@@ -17,7 +17,7 @@ const quiet = (body) => !flagged(body, CALL) && !flagged(body, CALLBACK);
 // ----- a name joined from pieces, then called
 
 test("a command function's name joined from pieces and called on request input is caught", () => {
-  const found = scanned("x.php", php("$f = 'sys' . 'tem';", "$f($_GET['c']);")).find((f) => f.id === CALL);
+  const found = scanned("x.php", php("$f = 'sys' . 'tem';", "$f($_GET['c']);"), { includeEvidence: true }).find((f) => f.id === CALL);
   assert.ok(found);
   assert.equal(found.severity, "high");
   assert.equal(found.category, "exec");

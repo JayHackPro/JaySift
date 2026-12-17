@@ -12,7 +12,7 @@ import {
 
 /** A small WordPress install with the markers JaySift looks for. */
 async function wordpressTree() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "jaysift-site-"));
+  const dir = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), "jaysift-site-"));
   const site = path.join(dir, "public_html");
   for (const sub of [
     "wp-includes",
@@ -29,12 +29,12 @@ async function wordpressTree() {
   return { dir, site };
 }
 
-test("finds the WordPress root from the root itself, a child folder, and a single file", async () => {
+test("only an explicitly selected site folder allows WordPress marker checks", async () => {
   const { dir, site } = await wordpressTree();
   try {
     assert.deepEqual(await findWordPressRoots([site]), [site]);
-    assert.deepEqual(await findWordPressRoots([path.join(site, "wp-content", "uploads")]), [site]);
-    assert.deepEqual(await findWordPressRoots([path.join(site, "wp-settings.php")]), [site]);
+    assert.deepEqual(await findWordPressRoots([path.join(site, "wp-content", "uploads")]), []);
+    assert.deepEqual(await findWordPressRoots([path.join(site, "wp-settings.php")]), []);
     // A folder with no WordPress above it finds nothing.
     assert.deepEqual(await findWordPressRoots([dir]), []);
   } finally {

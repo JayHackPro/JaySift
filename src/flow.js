@@ -1,12 +1,6 @@
-/*!
- * JaySift by JayHackPro
- * Find and remove web malware, webshells, and backdoors.
- * Released under JayHackPro. Designed by Jayden Yoon ZK.
- * MIT License: use it freely, and keep this notice. The brand stays behind the code.
- * https://github.com/JayHackPro/JaySift
- */
+/*! JaySift by JayHackPro® | Designed by Jayden Yoon ZK | MIT License */
 
-import { evidenceAt } from "./heuristics.js";
+import { countBefore, evidenceAt, lineIndex } from "./heuristics.js";
 
 /**
  * Checks that follow a value for one step.
@@ -75,14 +69,6 @@ const FINDINGS = {
   }
 };
 
-function lineAt(text, index) {
-  let line = 1;
-  for (let i = 0; i < index && i < text.length; i++) {
-    if (text.charCodeAt(i) === 10) line++;
-  }
-  return line;
-}
-
 /** Follow values through one text. Returns [{key, index}]. */
 function follow(src, backticks) {
   // Every assignment to a plain variable, in order, with what it now holds.
@@ -93,13 +79,8 @@ function follow(src, backticks) {
   };
   const holds = (name, before) => {
     const list = assigned.get(name);
-    if (!list) return null;
-    let found = null;
-    for (const a of list) {
-      if (a.at >= before) break;
-      found = a;
-    }
-    return found;
+    // Events are sorted, so the last value set before a point is a search away.
+    return list ? list[countBefore(list, before, (a) => a.at) - 1] ?? null : null;
   };
   const taintedIn = (expr, before) => {
     VARIABLE.lastIndex = 0;
@@ -137,7 +118,7 @@ function follow(src, backticks) {
   const functions = [];
   FUNCTION.lastIndex = 0;
   while ((m = FUNCTION.exec(src)) !== null) functions.push(m.index);
-  const sameFunction = (a, b) => !functions.some((f) => f > a && f < b);
+  const sameFunction = (a, b) => countBefore(functions, a + 1) >= countBefore(functions, b);
 
   /** Does this argument text use a followed variable that is still in scope? */
   const carries = (args, at) => {
@@ -185,9 +166,10 @@ export function runPhpFlow(text, php) {
   }
 
   // One finding per check, at its first line, counting the rest.
+  const lineAt = lineIndex(text);
   const byKey = new Map();
   for (const hit of hits.sort((a, b) => a.index - b.index)) {
-    const line = lineAt(text, hit.index);
+    const line = lineAt(hit.index);
     if (!byKey.has(hit.key)) byKey.set(hit.key, new Set());
     byKey.get(hit.key).add(line);
   }

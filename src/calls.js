@@ -1,12 +1,6 @@
-/*!
- * JaySift by JayHackPro
- * Find and remove web malware, webshells, and backdoors.
- * Released under JayHackPro. Designed by Jayden Yoon ZK.
- * MIT License: use it freely, and keep this notice. The brand stays behind the code.
- * https://github.com/JayHackPro/JaySift
- */
+/*! JaySift by JayHackPro® | Designed by Jayden Yoon ZK | MIT License */
 
-import { evidenceAt } from "./heuristics.js";
+import { evidenceAt, lineIndex } from "./heuristics.js";
 
 /**
  * Calls made by name.
@@ -765,21 +759,13 @@ function looseRegions(text) {
   return regions.length ? regions : [[0, text.length]];
 }
 
-function lineAt(text, index) {
-  let line = 1;
-  for (let i = 0; i < index && i < text.length; i++) {
-    if (text.charCodeAt(i) === 10) line++;
-  }
-  return line;
-}
-
 /**
  * Run the calls-by-name checks on one PHP file.
  *
  * @param {string} text  the file as it is on disk
  * @param {{masked:string, sure:boolean, strings:Array<[number,number]>, blocks:Array<[number,number]>}} php  from readPhp()
  */
-export function runPhpCalls(text, php) {
+export function runPhpCalls(text, php, onPartial) {
   // Every finding here needs request input, so a file without any is done.
   if (!REQUEST.test(text)) return [];
 
@@ -790,13 +776,15 @@ export function runPhpCalls(text, php) {
     // everything between any kind of open tag and its close.
     if (!php.sure) hits.push(...analyze(text, looseRegions(text), null));
   } catch {
+    onPartial?.();
     return [];
   }
 
+  const lineAt = lineIndex(text);
   const byKey = new Map();
   for (const hit of hits.sort((a, b) => a.index - b.index)) {
     if (!byKey.has(hit.key)) byKey.set(hit.key, new Set());
-    byKey.get(hit.key).add(lineAt(text, hit.index));
+    byKey.get(hit.key).add(lineAt(hit.index));
   }
   const findings = [];
   for (const [key, lineSet] of byKey) {

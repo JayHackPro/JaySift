@@ -1,10 +1,4 @@
-/*!
- * JaySift by JayHackPro
- * Find and remove web malware, webshells, and backdoors.
- * Released under JayHackPro. Designed by Jayden Yoon ZK.
- * MIT License: use it freely, and keep this notice. The brand stays behind the code.
- * https://github.com/JayHackPro/JaySift
- */
+/*! JaySift by JayHackPro® | Designed by Jayden Yoon ZK | MIT License */
 
 /**
  * The signature ruleset.
@@ -140,7 +134,7 @@ export const RULES = [
     severity: "critical",
     category: "backdoor",
     kinds: ["php"],
-    pattern: /preg_replace\s*\(\s*(["'])(?:(?!\1).)*\/[a-z]*e[a-z]*\1/i,
+    pattern: /preg_replace\s*\(\s*(["'])(?:(?!\1).){0,2000}\/[a-z]{0,20}e[a-z]{0,20}\1/i,
     description: "The removed /e modifier executes the replacement as PHP, a classic remote code path.",
     references: ["https://www.php.net/manual/en/reference.pcre.pattern.modifiers.php"]
   },
@@ -296,7 +290,7 @@ export const RULES = [
     severity: "critical",
     category: "webshell",
     kinds: ["php", "other"],
-    pattern: /\bWSO_VERSION\b|\bwso(?:Login|Logout|Header|Footer|SecParam|Ex|PrintTree|Action|Ajax)\s*\(|\$wso_ex\b|\bWSO\s+(?:shell|\d+\.\d+)|\$default_charset\s*=.*['"]FilesMan['"]/i,
+    pattern: /\bWSO_VERSION\b|\bwso(?:Login|Logout|Header|Footer|SecParam|Ex|PrintTree|Action|Ajax)\s*\(|\$wso_ex\b|\bWSO\s+(?:shell|\d+\.\d+)|\$default_charset\s*=.{0,500}['"]FilesMan['"]/i,
     description: "Fingerprint of the WSO webshell, one of the most widely reused PHP shells. Matches its own function and constant names, not the letters w-s-o inside another word.",
     references: ["https://owasp.org/www-community/attacks/Web_Shell"]
   },
@@ -329,7 +323,7 @@ export const RULES = [
     severity: "high",
     category: "webshell",
     kinds: ["php", "html", "other"],
-    pattern: /Hacked\s*By\b|Defaced\s*by\b|Powered\s*by\s*[A-Za-z0-9]+\s*Shell\b|\bShell\s*by\s*[A-Za-z0-9]+|Mass\s*Deface/i,
+    pattern: /Hacked\s*By\b|Defaced\s*by\b|Powered\s*by\s*[A-Za-z0-9]{1,60}\s*Shell\b|\bShell\s*by\s*[A-Za-z0-9]+|Mass\s*Deface/i,
     description: "Text seen on the pages that webshells and defacement kits print.",
     references: ["https://owasp.org/www-community/attacks/Web_Shell"]
   },
@@ -465,7 +459,7 @@ export const RULES = [
     category: "test",
     kinds: ["any"],
     pattern: /EICAR-STANDARD-ANTIVIRUS-TEST-FILE/,
-    description: "The harmless EICAR test string. Not a threat, but every scanner should detect it, so this proves JaySift is working.",
+    description: "The text contains the EICAR test marker. It can appear in antivirus tests or documentation.",
     references: ["https://www.eicar.org/download-anti-malware-testfile/"]
   }
 ];

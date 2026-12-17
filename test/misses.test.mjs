@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { scanBuffer } from "../src/scanner.js";
 import { kindForPath } from "../src/rules.js";
 
-const scanned = (name, body) => scanBuffer(name, Buffer.from(body));
+const scanned = (name, body, options) => scanBuffer(name, Buffer.from(body), options);
 const idsFor = (name, body) => scanned(name, body).map((f) => f.id);
 const php = (...lines) => "<?php\n" + lines.join("\n") + "\n";
 
 // ----- a decoded or request value copied into a variable, then run
 
 test("a decoded payload put in a variable and then passed to eval is caught", () => {
-  const found = scanned("x.php", php("$c = base64_decode('ZWNobyAxOw==');", "eval($c);")).find((f) => f.id === "php.eval_via_variable");
+  const found = scanned("x.php", php("$c = base64_decode('ZWNobyAxOw==');", "eval($c);"), { includeEvidence: true }).find((f) => f.id === "php.eval_via_variable");
   assert.ok(found);
   assert.equal(found.severity, "high");
   assert.equal(found.line, 3);

@@ -1,127 +1,27 @@
-/*!
- * JaySift by JayHackPro
- * Find and remove web malware, webshells, and backdoors.
- * Released under JayHackPro. Designed by Jayden Yoon ZK.
- * MIT License: use it freely, and keep this notice. The brand stays behind the code.
- * https://github.com/JayHackPro/JaySift
- */
+/*! JaySift by JayHackPro® | Designed by Jayden Yoon ZK | MIT License */
+import { parseHashList } from "./hashes.js";
+import { scanBuffer } from "./scanner.js";
 
-import { promises as fs } from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { scan, scanBuffer } from "./scanner.js";
-import { quarantineFiles, restoreFiles } from "./quarantine.js";
-import { sha256, KNOWN_BAD } from "./hashes.js";
+const ABC_DIGEST = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
-/**
- * The EICAR standard antivirus test string. It is completely harmless by
- * design and exists so anyone can prove a scanner is working without going
- * near real malware. The backslash is written twice so the byte on disk is a
- * single backslash, which is what makes the hash match.
- */
-export const EICAR =
-  "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
-
-/** Write a real EICAR test file into a directory and return its path. */
-export async function writeEicarSample(dir, name = "eicar-test.txt") {
-  const file = path.join(dir, name);
-  await fs.writeFile(file, EICAR, "utf8");
-  return file;
-}
-
-/**
- * An inert webshell fixture. It has the exact shape JaySift detects, as real
- * code, because a pattern that only appears in a comment is not a finding.
- * It is harmless twice over: the script stops on the line before, and the
- * encoded text only says echo 'hello'. It is used to prove the signature
- * engine fires, written to a temporary folder and deleted right after.
- */
-const INERT_SHELL_FIXTURE =
-  "<?php\n" +
-  "// JaySift self-test fixture. The script stops on the next line, so the last line never runs.\n" +
-  "exit;\n" +
-  "eval(base64_decode('ZWNobyAnaGVsbG8nOw=='));\n";
-
-const CLEAN_FIXTURE =
-  "<?php\n" +
-  "// An ordinary, harmless file used to confirm the scanner does not cry wolf.\n" +
-  "function greet($name) { return 'Hello, ' . htmlspecialchars($name); }\n";
-
-/**
- * Run an end-to-end self-test in a temporary folder: detect the EICAR file,
- * confirm its hash, catch an inert webshell pattern, leave a clean file
- * alone, then quarantine and restore. Returns a structured result.
- */
-export async function selfTest() {
-  const checks = [];
-  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "jaysift-selftest-"));
-
-  try {
-    const eicarPath = await writeEicarSample(tempDir);
-    const shellPath = path.join(tempDir, "inert-shell.php");
-    const cleanPath = path.join(tempDir, "clean.php");
-    await fs.writeFile(shellPath, INERT_SHELL_FIXTURE, "utf8");
-    await fs.writeFile(cleanPath, CLEAN_FIXTURE, "utf8");
-
-    // 1. The EICAR hash is exactly the industry-standard value.
-    const eicarDigest = sha256(Buffer.from(EICAR));
-    const eicarKnown = KNOWN_BAD.has(eicarDigest);
-    checks.push({
-      name: "EICAR hash matches the known test-file hash",
-      ok: eicarKnown,
-      detail: `sha256 ${eicarDigest.slice(0, 16)}...`
-    });
-
-    // 2. A full scan finds both threats and skips the clean file.
-    const result = await scan([tempDir]);
-    const infectedPaths = new Set(result.infected.map((r) => r.path));
-    const eicarFound = infectedPaths.has(eicarPath);
-    const shellFound = infectedPaths.has(shellPath);
-    const cleanFlagged = infectedPaths.has(cleanPath);
-
-    checks.push({ name: "Detects the EICAR test file", ok: eicarFound, detail: eicarPath });
-    checks.push({ name: "Detects the inert webshell pattern", ok: shellFound, detail: shellPath });
-    checks.push({ name: "Leaves the clean file alone (no false alarm)", ok: !cleanFlagged, detail: cleanPath });
-
-    // 3. Quarantine removes the shell, restore puts it back byte for byte.
-    const before = await fs.readFile(shellPath);
-    const shellRecord = result.infected.find((r) => r.path === shellPath);
-    const q = await quarantineFiles([shellRecord], { vaultDir: path.join(tempDir, ".vault") });
-    const goneAfterQuarantine = !(await exists(shellPath));
-    checks.push({
-      name: "Quarantine moves the threat out of the tree",
-      ok: q.moved.length === 1 && goneAfterQuarantine,
-      detail: goneAfterQuarantine ? "file removed and vaulted" : "file still present"
-    });
-
-    const r = await restoreFiles({ vaultDir: path.join(tempDir, ".vault") });
-    const backAgain = await exists(shellPath);
-    const identical = backAgain && Buffer.compare(before, await fs.readFile(shellPath)) === 0;
-    checks.push({
-      name: "Restore returns the file exactly as it was",
-      ok: r.restored.length === 1 && identical,
-      detail: identical ? "restored byte for byte" : "restore mismatch"
-    });
-
-    // 4. A direct buffer scan of the clean fixture is empty.
-    const cleanFindings = scanBuffer(cleanPath, Buffer.from(CLEAN_FIXTURE));
-    checks.push({
-      name: "Clean content scans with zero findings",
-      ok: cleanFindings.length === 0,
-      detail: `${cleanFindings.length} findings`
-    });
-  } finally {
-    await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
-  }
-
-  return { passed: checks.every((c) => c.ok), checks };
-}
-
-async function exists(p) {
-  try {
-    await fs.access(p);
-    return true;
-  } catch {
-    return false;
-  }
+/** Exercise the same hash lookup used by the scanner, with a one-byte control. */
+export function selfTest() {
+  const extraHashes = parseHashList(ABC_DIGEST);
+  const sample = scanBuffer("sample.txt", Buffer.from("abc"), { extraHashes, includeEvidence: true });
+  const control = scanBuffer("sample.txt", Buffer.from("abd"), { extraHashes });
+  const checks = [
+    {
+      name: "The sample matches its SHA-256 digest",
+      ok: sample.some(f => f.id === "hash.known_bad" && f.evidence === "sha256:" + ABC_DIGEST)
+    },
+    {
+      name: "Changing one byte clears the match",
+      ok: !control.some(f => f.id === "hash.known_bad")
+    }
+  ];
+  return {
+    passed: checks.every(check => check.ok),
+    checks,
+    note: "This checks SHA-256 matching in memory. It does not scan your files or measure malware detection."
+  };
 }

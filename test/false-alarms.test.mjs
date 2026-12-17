@@ -89,7 +89,7 @@ test("a dangerous call that is only mentioned in a comment is not a finding", ()
 
 test("the same call in code is still a finding, on the right line", () => {
   const body = "<?php\n// eval(base64_decode('x')) is what the next line does.\n\neval(base64_decode('ZWNobyAxOw=='));\n";
-  const found = scanBuffer("x.php", Buffer.from(body)).find((f) => f.id === "php.eval_decode");
+  const found = scanBuffer("x.php", Buffer.from(body), { includeEvidence: true }).find((f) => f.id === "php.eval_decode");
   assert.ok(found);
   assert.equal(found.line, 4);
   assert.equal(found.matches, 1, "the comment on line 2 is not counted");

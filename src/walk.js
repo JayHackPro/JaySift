@@ -1,13 +1,8 @@
-/*!
- * JaySift by JayHackPro
- * Find and remove web malware, webshells, and backdoors.
- * Released under JayHackPro. Designed by Jayden Yoon ZK.
- * MIT License: use it freely, and keep this notice. The brand stays behind the code.
- * https://github.com/JayHackPro/JaySift
- */
+/*! JaySift by JayHackPro® | Designed by Jayden Yoon ZK | MIT License */
 
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { inspectScanPath, resolveScanPath } from "./read-file.js";
 
 /**
  * Directory names that are noise for a malware scan. They are skipped by
@@ -36,79 +31,167 @@ export function skipDirsWithout(include) {
   return new Set([...DEFAULT_SKIP_DIRS].filter((name) => !wanted.has(name)));
 }
 
+// Account for work across the whole scan. Counting only files we can read
+// would leave an unbounded queue of directories, links or unusable entries.
+export const MAX_SCAN = Object.freeze({
+  entries: 50_000, depth: 64, pathBytes: 32 * 1024 ** 2,
+  readBytes: 2 * 1024 ** 3, findings: 25_000
+});
+
+export class ScanLimit extends RangeError {
+  constructor(key) {
+    super("The scan reached its " + key + " limit.");
+    this.key = key;
+  }
+}
+
+export function scanScope(limits = {}) {
+  if (!limits || typeof limits !== "object" || Array.isArray(limits)) throw new TypeError("Expected scan limits.");
+  const max = { ...MAX_SCAN };
+  for (const [key, value] of Object.entries(limits)) {
+    if (!Object.hasOwn(max, key) || !Number.isSafeInteger(value) || value < 1 || value > MAX_SCAN[key]) {
+      throw new RangeError("Choose a positive scan limit within the supported range.");
+    }
+    max[key] = value;
+  }
+  const seen = new Set();
+  let entries = 0, bytes = 0, duplicates = 0;
+  return {
+    max: Object.freeze(max),
+    get duplicates() { return duplicates; },
+    visit(file) {
+      if (++entries > max.entries) throw new ScanLimit("entries");
+      bytes += Buffer.byteLength(file);
+      if (bytes > max.pathBytes) throw new ScanLimit("pathBytes");
+    },
+    first(file) {
+      // Compare paths, not file numbers. Some filesystems reuse a number, and
+      // a file skipped for that reason would never be read or reported.
+      if (seen.has(file)) {
+        duplicates++;
+        return false;
+      }
+      seen.add(file);
+      return true;
+    }
+  };
+}
+
 /**
- * Walk a starting path and yield every file underneath it, one at a time,
- * without ever loading the whole tree into memory. Symbolic links are not
- * followed by default, which keeps a scan from escaping the target tree or
- * looping forever.
- *
- * @param {string} root            file or directory to start from
- * @param {object} [options]
- * @param {Set<string>} [options.skipDirs]  directory names to skip
- * @param {boolean} [options.followSymlinks=false]
- * @param {(dir: string) => boolean} [options.enterDir]  return false to skip a directory
- * @param {(name: string, dir: string) => void} [options.onSkip]  called for every directory skipped by name
+ * Yield regular files from an offline tree. Links are always skipped, including
+ * links in the path to an explicit target. No option enables following them.
+ * If the walk stops early, onUnfinished receives the folders it did not finish.
  */
 export async function* walk(root, options = {}) {
-  const skipDirs = options.skipDirs || DEFAULT_SKIP_DIRS;
-  const followSymlinks = Boolean(options.followSymlinks);
-  const enterDir = options.enterDir;
-  const onSkip = typeof options.onSkip === "function" ? options.onSkip : null;
-
-  const stat = await fs.lstat(root);
-  if (stat.isFile()) {
-    yield { path: root, size: stat.size };
+  const { skipDirs = DEFAULT_SKIP_DIRS, enterDir, onSkip, onOmit, onOpenDir, onUnfinished } = options;
+  const scope = options.scope ?? scanScope(options.limits);
+  let stat;
+  try {
+    root = resolveScanPath(root);
+    scope.visit(root);
+    stat = await inspectScanPath(root);
+  } catch (err) {
+    if (err instanceof ScanLimit) onUnfinished?.([root]);
+    if (err instanceof ScanLimit || !onOmit) throw err;
+    onOmit("unreadableEntries");
     return;
   }
-  if (!stat.isDirectory()) return;
+  // Each explicit target defines its own filesystem boundary.
+  const device = stat.dev;
+  if (stat.isFile()) {
+    if (stat.nlink !== 1) onOmit?.("skippedHardlinks");
+    else if (scope.first(root)) {
+      let stopped = true;
+      try {
+        yield { path: root, size: stat.size, device };
+        stopped = false;
+      } finally {
+        if (stopped) onUnfinished?.([root]);
+      }
+    }
+    return;
+  }
+  if (!stat.isDirectory()) {
+    onOmit?.(stat.isSymbolicLink() ? "skippedLinks" : "skippedSpecial");
+    return;
+  }
 
-  const stack = [root];
-  const seen = new Set();
-
+  const stack = [{ dir: root, depth: 0 }];
   while (stack.length) {
-    const dir = stack.pop();
-    let entries;
+    const { dir, depth } = stack.pop();
+    let handle;
     try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
+      const current = await inspectScanPath(dir);
+      if (current.isSymbolicLink()) {
+        onOmit?.("skippedLinks");
+        continue;
+      }
+      if (current.dev !== device) {
+        onOmit?.("skippedFilesystems");
+        continue;
+      }
+      if (!current.isDirectory()) {
+        onOmit?.("unreadableDirs");
+        continue;
+      }
+      if (!scope.first(dir)) continue;
+      handle = await fs.opendir(dir, { encoding: "buffer" });
     } catch {
-      // Unreadable directory (permissions, race). Skip it rather than crash.
+      onOmit?.("unreadableDirs");
       continue;
     }
 
-    for (const entry of entries) {
-      const full = path.join(dir, entry.name);
-      let dirent = entry;
-
-      if (entry.isSymbolicLink()) {
-        if (!followSymlinks) continue;
+    let stopped = true;
+    try {
+      onOpenDir?.(dir, root);
+      while (true) {
+        let entry;
         try {
-          const real = await fs.realpath(full);
-          if (seen.has(real)) continue;
-          seen.add(real);
-          dirent = await fs.stat(full);
+          entry = await handle.read();
         } catch {
+          onOmit?.("unreadableDirs");
+          break;
+        }
+        if (!entry) break;
+        const name = entry.name.toString("utf8");
+        const full = path.join(dir, name);
+        scope.visit(full);
+        // Decoding an invalid filename with a replacement character can
+        // otherwise make two names point at the same file.
+        if (!Buffer.from(name).equals(entry.name) || name.includes("\\")) {
+          onOmit?.("unreadableEntries");
           continue;
         }
-      }
-
-      if (dirent.isDirectory()) {
-        if (skipDirs.has(entry.name)) {
-          if (onSkip) onSkip(entry.name, full);
-          continue;
-        }
-        if (enterDir && !enterDir(full)) continue;
-        stack.push(full);
-      } else if (dirent.isFile()) {
-        let size = dirent.size;
-        if (size === undefined) {
+        if (entry.isSymbolicLink()) {
+          onOmit?.("skippedLinks");
+        } else if (entry.isDirectory()) {
+          if (skipDirs.has(name)) onSkip?.(name, full);
+          else if (enterDir && !enterDir(full)) onOmit?.("skippedDirs");
+          else {
+            if (depth >= scope.max.depth) throw new ScanLimit("depth");
+            stack.push({ dir: full, depth: depth + 1 });
+          }
+        } else if (entry.isFile()) {
+          let file;
           try {
-            size = (await fs.stat(full)).size;
+            file = await inspectScanPath(full);
           } catch {
+            onOmit?.("unreadableEntries");
             continue;
           }
+          if (file.isSymbolicLink()) onOmit?.("skippedLinks");
+          else if (file.dev !== device) onOmit?.("skippedFilesystems");
+          else if (!file.isFile()) onOmit?.("unreadableEntries");
+          else if (file.nlink !== 1) onOmit?.("skippedHardlinks");
+          else if (scope.first(full)) yield { path: full, size: file.size, device };
+        } else {
+          onOmit?.("skippedSpecial");
         }
-        yield { path: full, size };
       }
+      stopped = false;
+    } finally {
+      if (stopped) onUnfinished?.([dir, ...stack.map(item => item.dir).reverse()]);
+      await handle.close();
     }
   }
 }

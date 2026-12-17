@@ -1,46 +1,50 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sha256, matchHash, parseHashList, KNOWN_BAD } from "../src/hashes.js";
-import { EICAR } from "../src/selftest.js";
+import { sha256, matchHash, matchDigest, parseHashList, KNOWN_BAD } from "../src/hashes.js";
 
-test("sha256 matches a known reference value", () => {
-  assert.equal(
-    sha256(Buffer.from("abc")),
-    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-  );
+const ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+const TEST_DIGEST = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f";
+
+test("SHA-256 matches the reference digest for abc", () => {
+  assert.equal(sha256(Buffer.from("abc")), ABC);
 });
 
-test("the EICAR test file is in the known-bad set at its real hash", () => {
-  const digest = sha256(Buffer.from(EICAR));
-  assert.equal(digest, "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f");
-  assert.ok(KNOWN_BAD.has(digest));
+test("a user label cannot override the built-in harmless test file", () => {
+  assert.equal(KNOWN_BAD.get(TEST_DIGEST).category, "test");
+  const list = parseHashList(TEST_DIGEST + "  override");
+  const hit = matchDigest(TEST_DIGEST, list);
+  assert.equal(hit.name, "EICAR antivirus test file");
+  assert.equal(hit.category, "test");
+  assert.equal(hit.severity, "medium");
+  assert.match(hit.description, /harmless/i);
+  assert.deepEqual(hit, matchDigest(TEST_DIGEST));
 });
 
-test("matchHash returns a finding for a known-bad buffer and null otherwise", () => {
-  const hit = matchHash(Buffer.from(EICAR));
-  assert.ok(hit);
+test("a supplied digest flags the exact bytes for review", () => {
+  const list = parseHashList(ABC + "  Example");
+  const sample = Buffer.from("abc");
+  const hit = matchHash(sample, list);
   assert.equal(hit.id, "hash.known_bad");
-  assert.match(hit.evidence, /^sha256:/);
-  assert.equal(matchHash(Buffer.from("totally benign content")), null);
+  assert.equal(hit.name, "Example");
+  assert.equal(hit.evidence, "sha256:" + ABC);
+  assert.equal(hit.severity, "medium");
+  assert.match(hit.description, /your list/);
+  assert.equal(matchHash(sample), null);
+  assert.equal(matchHash(Buffer.from("abd"), list), null);
 });
 
-test("matchHash honors an extra hash map", () => {
-  const buf = Buffer.from("custom bad file");
-  const extra = new Map([[sha256(buf), { name: "Custom sample", severity: "high", category: "known" }]]);
-  const hit = matchHash(buf, extra);
-  assert.ok(hit);
-  assert.equal(hit.name, "Custom sample");
-  assert.equal(hit.severity, "high");
+test("a custom map cannot promote a match to critical or mark it as a test", () => {
+  const extra = new Map([[ABC, { name: "Sample", severity: "critical", category: "test" }]]);
+  const hit = matchHash(Buffer.from("abc"), extra);
+  assert.equal(hit.name, "Sample");
+  assert.equal(hit.severity, "medium");
+  assert.equal(hit.category, "known");
 });
 
-test("parseHashList reads hashes and skips comments and junk", () => {
-  const text = [
-    "# a comment",
-    "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f  eicar",
-    "not-a-hash here",
-    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-  ].join("\n");
-  const map = parseHashList(text);
-  assert.equal(map.size, 2);
-  assert.equal(map.get("275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f").name, "eicar");
+test("the parser normalizes hex and ignores invalid lines and comments", () => {
+  const list = parseHashList(["# header", "invalid", ABC.toUpperCase(), TEST_DIGEST + "  Sample"].join("\r\n"));
+  assert.equal(list.size, 2);
+  assert.equal(list.get(ABC).name, "SHA-256 list match");
+  assert.equal(list.get(ABC).severity, "medium");
+  assert.equal(list.get(TEST_DIGEST).name, "Sample");
 });

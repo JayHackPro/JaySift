@@ -1,8 +1,21 @@
 # Changelog
 
-See [SECURITY.md](SECURITY.md) for the advisories affecting 1.5.0 and 1.2.1.
+## 2.0.0-beta.1 (2026-12-18)
 
-## Unreleased
+JaySift 2 only reads files. It replaces quarantine with a comparison of two copies of a site, and it tells you when a scan is incomplete.
+
+### What changed
+
+- JaySift no longer moves, restores or deletes files. Vaults made by earlier versions stay where they are.
+- `--compare` shows which files differ between two copies of a site. An incomplete comparison leaves out the lists of added and removed files.
+- A scan needs a file or folder to be named. An empty or unfinished scan exits with code 2. Earlier versions could report no findings after reading no files.
+- The report names the limit that stopped a scan and lists the first files it couldn't finish.
+- Reports leave out source code by default, in the terminal, in JSON and in the scan and scanBuffer APIs. Use `--verbose` or `includeEvidence` to add it.
+- Links, files with several hard links and other disks under the chosen folder are skipped and counted.
+- Files built to slow a scan down no longer can. Our 5 MB test files finish in under half a second.
+- JaySift needs Node.js 22 or later.
+
+### Detection rules
 
 - Added two high-severity PHP checks for calls and callbacks that pass request data to functions selected by name. The rule IDs are `php.call_by_name` and `php.callback_by_name`.
 - The PHP parser tracks assignments within their function scope and accounts for variables shared through `use` and `global`.
@@ -10,8 +23,7 @@ See [SECURITY.md](SECURITY.md) for the advisories affecting 1.5.0 and 1.2.1.
 
 ## 1.5.0 (2026-11-17)
 
-> [!WARNING]
-> Do not install or run `jaysift@1.5.0`. See [GHSA-pv6m-32xh-4r4w](https://github.com/advisories/GHSA-pv6m-32xh-4r4w).
+See [our checks of this version](SECURITY.md#versions-150-and-121).
 
 ### Reports and quarantine
 
@@ -58,8 +70,7 @@ npm reserved 1.3.0 during an interrupted publish. We released the same code as 1
 
 ## 1.2.1 (2026-07-13)
 
-> [!WARNING]
-> Do not install or run `@jayhackpro/jayshield@1.2.1`. See [GHSA-9r6j-mj8j-37g7](https://github.com/advisories/GHSA-9r6j-mj8j-37g7).
+See [our checks of this version](SECURITY.md#versions-150-and-121).
 
 The CLI now prints ® in the startup banner and report header. Detection rules and the JSON format are unchanged from 1.2.0.
 

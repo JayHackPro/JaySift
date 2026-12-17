@@ -1,19 +1,8 @@
-/*!
- * JaySift by JayHackPro
- * Released under JayHackPro. Designed by Jayden Yoon ZK.
- * MIT License: use it freely, and keep this notice. The brand stays behind the code.
- * https://github.com/JayHackPro/JaySift
- */
+/*! JaySift by JayHackPro® | Designed by Jayden Yoon ZK | MIT License */
 
 import { color } from "./colors.js";
 
-/**
- * The JayHackPro startup banner. The block wordmark was generated once with
- * figlet (ANSI Shadow) and embedded here as plain characters, so there is no
- * runtime dependency. It is the brand mark for every JayHackPro tool; each
- * tool passes its own subtitle. Narrow terminals get a compact line instead
- * so the art never wraps.
- */
+// Pre-rendered with figlet (ANSI Shadow). Use the compact banner if a row would wrap.
 const ART = [
   "     ██╗ █████╗ ██╗   ██╗██╗  ██╗ █████╗  ██████╗██╗  ██╗██████╗ ██████╗  ██████╗",
   "     ██║██╔══██╗╚██╗ ██╔╝██║  ██║██╔══██╗██╔════╝██║ ██╔╝██╔══██╗██╔══██╗██╔═══██╗",

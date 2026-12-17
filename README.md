@@ -1,33 +1,51 @@
 # JaySift
 
-JaySift scans local copies of website files for suspicious code. It lists the file, line number and rule behind each finding. For a WordPress site, it can also tell you whether the file belongs to a plugin, a theme or WordPress itself.
+![JaySift, website file scanner by JayHackPro®](docs/assets/hero.png)
 
-**Downloads paused.** Do not install or run [1.5.0](https://github.com/advisories/GHSA-pv6m-32xh-4r4w) or [the earlier 1.2.1 release](https://github.com/advisories/GHSA-9r6j-mj8j-37g7). If you installed either one, [follow the recovery steps](SECURITY.md#if-you-installed-either-release).
+JaySift reads the files of a website and points to code that needs a closer look. Each finding gives you the file, the line and the reason. For a WordPress site, it also tells you whether the file sits in a plugin, a theme or WordPress core.
 
-We’ve asked npm to review both classifications. [See what we checked](https://www.jayhackpro.com/trust#evidence) or [compare the release records](docs/release-evidence.json).
+JaySift runs on your own computer. It has no network code, no dependencies and no install script. It never moves, changes or deletes a file.
 
-## Reading an existing report
+## Get JaySift 2 (beta)
 
-In a JSON report, start with `startedAt` and `summary.scanned`. A scan that read zero files can still show zero findings.
+You need Node.js 22 or later.
 
-If a report flags a WordPress core file, compare it with the original from the same WordPress release. Moving the entire file into quarantine can take the site offline. For a plugin or theme, check for local changes with whoever maintains it.
+```bash
+npm install -g https://github.com/JayHackPro/JaySift/releases/download/v2.0.0-beta.1/jaysift-2.0.0-beta.1.tgz
+```
 
-| Field in 1.5.0 | What it records |
+You can also [download the file](https://github.com/JayHackPro/JaySift/releases/tag/v2.0.0-beta.1) and compare its SHA-256 checksum with the one on the release page. To run JaySift from source, clone this repository and use `node bin/jaysift.js` in place of `jaysift`.
+
+JaySift 2 isn't on npm yet. The registry still has 1.4.1, an older version.
+
+## Scan a site
+
+Work on a copy of the site, such as a backup or an SFTP download.
+
+```bash
+jaysift ./my-site
+```
+
+| Command | What it does |
 | --- | --- |
-| `flagged` | Files with at least one finding. Older clients can read the same list from `infected`. |
-| `flagged[].severity` | The highest severity among the findings for that file. |
-| `flagged[].verdict` | `likely-malicious` for high or critical findings, `review` for medium or low. Both need a closer look. |
-| `summary.skippedDirNames` | Directory names the scanner excluded. Older reports can omit directories the scanner couldn't open. |
-| `summary.skippedLarge`, `summary.unreadable` | Counts of files over the size limit and files the scanner couldn't read. |
+| `jaysift ./my-site` | Scans a folder and lists what needs a look |
+| `jaysift ./my-site --json` | Writes the report as JSON |
+| `jaysift --compare ./trusted ./my-site` | Shows which files differ between two copies |
+| `jaysift --selftest` | Checks that detection works |
+| `jaysift --help` | Lists every option and limit |
 
-A `hash.known_bad` finding always points to line 1. The SHA-256 match covers the entire file. The line number is a placeholder.
+Exit code 0 means a complete scan found nothing. Code 1 means there is something to review. Code 2 means an error or an incomplete scan, so JaySift never reports an unfinished scan as clean.
 
-JaySift reads files on disk. It can't check a site from its URL, inspect database records, verify plugin versions or monitor changes between scans. If you already quarantined a file, keep the vault and report together for review.
+## What a finding means
 
-## Test results
+A finding is a reason to look at a file. Compare the file with a trusted copy of the same release before you change it. JaySift can miss threats and flag clean files. It can't check a site from its address, read a database or watch for changes between scans.
 
-With the default settings, 1.5.0 flagged 36 of 45 simulated threats and 3 of 24 clean files. None of the clean files received a high or critical rating. The scanner missed nine cases. We wrote these [test cases](test/corpus/) to catch regressions. They don't measure accuracy on production sites.
+We keep a [public set of test cases](test/corpus/) with harmless stand-ins for real techniques. The [changelog](CHANGELOG.md) lists what each version caught and missed.
 
-[Release history](CHANGELOG.md) · [Detection rules](src/rules.js) · [Contributing](CONTRIBUTING.md) · [Report a security issue](SECURITY.md#reporting-a-vulnerability)
+## Earlier versions on npm
 
-[JayHackPro®](https://www.jayhackpro.com/) · [MIT license](LICENSE)
+GitHub's advisory database lists two older versions, 1.5.0 and 1.2.1, as malware. We read every line of both, rebuilt them from this repository and ran them in a sandbox. We found no malicious code, and we have asked npm to correct the listings. [Check the evidence yourself](SECURITY.md#versions-150-and-121).
+
+[Changelog](CHANGELOG.md) · [Detection rules](src/rules.js) · [Contributing](CONTRIBUTING.md) · [Report a security issue](SECURITY.md#reporting-a-vulnerability)
+
+[JayHackPro®](https://www.jayhackpro.com/) · [Trust Center](https://www.jayhackpro.com/trust) · [MIT license](LICENSE)
