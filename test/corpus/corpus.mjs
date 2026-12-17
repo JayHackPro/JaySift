@@ -1,10 +1,4 @@
-/*!
- * JaySift by JayHackPro
- * Find and remove web malware, webshells, and backdoors.
- * Released under JayHackPro. Designed by Jayden Yoon ZK.
- * MIT License: use it freely, and keep this notice. The brand stays behind the code.
- * https://github.com/JayHackPro/JaySift
- */
+/*! JaySift by JayHackPro® | Designed by Jayden Yoon ZK | MIT License */
 
 /**
  * A corpus of harmless files for measuring the scanner.
@@ -1101,6 +1095,8 @@ const RANK = { critical: 4, high: 3, medium: 2, low: 1 };
  * @param {object} [options]       passed to scan()
  */
 export async function measure(root, scan, options = {}) {
+  // Reports give real paths, and the temporary folder on macOS sits behind a link.
+  root = await fs.realpath(root);
   const result = await scan([root], options);
   const records = result.flagged || result.infected;
   const byPath = new Map();

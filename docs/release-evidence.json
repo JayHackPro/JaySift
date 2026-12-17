@@ -1,7 +1,7 @@
 {
   "organization": "JayHackPro®",
-  "asOf": "2026-12-15T16:47:13.223791+00:00",
-  "scope": "These records identify two npm archives. Matching a checksum or registry signature does not establish safety. Do not install or run these versions.",
+  "asOf": "2026-12-18T04:30:00+08:00",
+  "scope": "These records let anyone confirm that two npm packages were built from the public JaySift source code, and list what JayHackPro® found when it examined them. They are the publisher's own checks, not an independent assessment.",
   "registryKeys": "https://registry.npmjs.org/-/npm/v1/keys",
   "releases": [
     {
@@ -17,6 +17,34 @@
         "message": "jaysift@1.5.0:sha512-f80CSWy8zgZoiGRL1xardopTCjNsthHf1bF4+10lM+kkDfnWreJtr74xHyyshK7HWj3ku5y1uivufJGr9NtATQ==",
         "keyId": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
         "signatureBase64": "MEUCIC2jM65Ih5v1VFymO9Bexp4sG8/ZDyjpEA0d/dEHSoodAiEAlHk5C2SeyPwS/2VJ8F1NME0prM+J8YglVZLNSY0To+Q="
+      },
+      "rebuild": {
+        "command": "npm pack --ignore-scripts",
+        "node": "24.22.1",
+        "npm": "11.19.1",
+        "identicalToPublishedArchive": true
+      },
+      "sourceReview": {
+        "filesRead": "every file in bin and src",
+        "networkCode": false,
+        "startsPrograms": false,
+        "installScripts": false,
+        "runtimeDependencies": 0,
+        "encodedProgramCode": false,
+        "maliciousCodeFound": false
+      },
+      "sandboxRun": {
+        "method": "Node.js 24.22.1 in a macOS sandbox with network access and new processes blocked. A recorder counted every attempt.",
+        "actions": [
+          "load",
+          "self-test",
+          "scan",
+          "quarantine",
+          "restore"
+        ],
+        "connectionAttempts": 0,
+        "programsStarted": 0,
+        "filesWritten": "Only in the self-test's temporary folder, the quarantine folder and, on restore, the original path."
       }
     },
     {
@@ -32,6 +60,34 @@
         "message": "@jayhackpro/jayshield@1.2.1:sha512-fA3Xqbr1AUgVP26Q1JHYDOXuj3oRqCx26SJO3YzApiem9HAgEcooJm3xBkInjdG5trGDc3/VdPhQWpEP3s/OMQ==",
         "keyId": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
         "signatureBase64": "MEYCIQD7yj/tchB3cWSKT3YPYUurKERyU0j1G1W1jCiuQ1FgVgIhAJSJXsiFgherRKczXaTyn3N3LHjGpJV8PtoWcIPhH4qi"
+      },
+      "rebuild": {
+        "command": "npm pack --ignore-scripts",
+        "node": "26.12.1",
+        "npm": "11.20.0",
+        "identicalToPublishedArchive": true
+      },
+      "sourceReview": {
+        "filesRead": "every file in bin and src",
+        "networkCode": false,
+        "startsPrograms": false,
+        "installScripts": false,
+        "runtimeDependencies": 0,
+        "encodedProgramCode": false,
+        "maliciousCodeFound": false
+      },
+      "sandboxRun": {
+        "method": "Node.js 24.22.1 in a macOS sandbox with network access and new processes blocked. A recorder counted every attempt.",
+        "actions": [
+          "load",
+          "self-test",
+          "scan",
+          "quarantine",
+          "restore"
+        ],
+        "connectionAttempts": 0,
+        "programsStarted": 0,
+        "filesWritten": "Only in the self-test's temporary folder, the quarantine folder and, on restore, the original path."
       }
     }
   ]

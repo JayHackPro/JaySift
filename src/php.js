@@ -1,10 +1,4 @@
-/*!
- * JaySift by JayHackPro
- * Find and remove web malware, webshells, and backdoors.
- * Released under JayHackPro. Designed by Jayden Yoon ZK.
- * MIT License: use it freely, and keep this notice. The brand stays behind the code.
- * https://github.com/JayHackPro/JaySift
- */
+/*! JaySift by JayHackPro® | Designed by Jayden Yoon ZK | MIT License */
 
 /**
  * A small reader for PHP source.
@@ -53,7 +47,7 @@ export function readPhp(text) {
     return read(text);
   } catch {
     // Nesting deep enough to exhaust the stack is itself a reason for doubt.
-    return { masked: text, sure: false, backticks: [], strings: [], blocks: [], hasPhp: true };
+    return { masked: text, sure: false, backticks: [], strings: [], blocks: [], hasPhp: true, failed: true };
   }
 }
 

@@ -1,11 +1,5 @@
 #!/usr/bin/env node
-/*!
- * JaySift by JayHackPro
- * Find and remove web malware, webshells, and backdoors.
- * Released under JayHackPro. Designed by Jayden Yoon ZK.
- * MIT License: use it freely, and keep this notice. The brand stays behind the code.
- * https://github.com/JayHackPro/JaySift
- */
+/*! JaySift by JayHackPro® | Designed by Jayden Yoon ZK | MIT License */
 
 /**
  * Count what the scanner catches, misses and wrongly flags on the corpus.

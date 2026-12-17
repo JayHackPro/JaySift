@@ -1,10 +1,4 @@
-/*!
- * JaySift by JayHackPro
- * Find and remove web malware, webshells, and backdoors.
- * Released under JayHackPro. Designed by Jayden Yoon ZK.
- * MIT License: use it freely, and keep this notice. The brand stays behind the code.
- * https://github.com/JayHackPro/JaySift
- */
+/*! JaySift by JayHackPro® | Designed by Jayden Yoon ZK | MIT License */
 
 import path from "node:path";
 import { kindForPath } from "./rules.js";
@@ -56,6 +50,10 @@ const EXECUTABLE_KINDS = new Set(["php", "asp", "perl"]);
 // is merely named "media" is not one of them: plugins and frameworks keep
 // source code in folders called Media, and that name alone flagged dozens of
 // clean files. Magento's web-writable pub/media is listed by its full shape.
+// These two shapes identify a site folder wherever the copy is stored. The
+// generic names only count at or below the chosen target, so a copy kept in
+// somebody's own "uploads" folder is not flagged file by file.
+const SITE_UPLOADS = /wp-content\/(?:uploads|cache)|\/pub\/media\//i;
 const UPLOAD_PATH = /(?:wp-content\/(?:uploads|cache)|\/uploads?\/|\/pub\/media\/|\/attachments?\/|\/userfiles?\/)/i;
 
 // Plain-text documents. A readme often shows a line or two of PHP as a usage
@@ -65,6 +63,7 @@ const PHP_CLOSE = Buffer.from("?>");
 
 const PHP_TAG = Buffer.from("<?php");
 const PHP_SHORT = Buffer.from("<?=");
+const SHORT_TAG_TEXT = 24;
 
 // WP Super Cache and similar plugins store cached pages as .php files that
 // open with a `<?php die(); ?>` guard and hold only HTML after it. The guard
@@ -99,13 +98,29 @@ function longLines(text, min) {
   return out;
 }
 
-/** Byte offset of the first PHP open tag anywhere in a buffer, or -1. */
-function phpTagOffset(buffer) {
-  const a = buffer.indexOf(PHP_TAG);
-  const b = buffer.indexOf(PHP_SHORT);
-  if (a === -1) return b;
-  if (b === -1) return a;
-  return Math.min(a, b);
+/** Does readable text follow a short tag, as it would in code? */
+function shortTagHasCode(buffer, at) {
+  const after = buffer.subarray(at + 3, at + 3 + SHORT_TAG_TEXT);
+  const close = after.indexOf(PHP_CLOSE);
+  const code = close === -1 ? after : after.subarray(0, close);
+  return code.length > 0 && code.every((b) => b === 9 || b === 10 || b === 13 || (b > 31 && b < 127));
+}
+
+/**
+ * The first PHP open tag in a buffer, or null. PHP reads "<?php" in any case.
+ * The three bytes of "<?=" also turn up by chance in compressed data, so a
+ * short tag counts as confirmed only when readable text follows it.
+ */
+function findPhpTag(buffer) {
+  const full = buffer.toString("latin1").search(/<\?php/i);
+  let first = -1;
+  for (let at = buffer.indexOf(PHP_SHORT); at !== -1; at = buffer.indexOf(PHP_SHORT, at + 1)) {
+    if (full !== -1 && at > full) break;
+    if (shortTagHasCode(buffer, at)) return { at, confirmed: true };
+    if (first === -1) first = at;
+  }
+  if (full !== -1) return { at: full, confirmed: true };
+  return first === -1 ? null : { at: first, confirmed: false };
 }
 
 /** The share of a buffer that sits inside PHP blocks, from 0 to 1. */
@@ -146,16 +161,18 @@ export function runByteHeuristics(filePath, buffer) {
 
   // A file that claims to be an image or document but carries runnable PHP.
   if (MEDIA_OR_DOC.has(ext)) {
-    const at = phpTagOffset(buffer);
-    if (at !== -1 && (!TEXT_DOC.has(ext) || docIsPhp(buffer, at))) {
+    const tag = findPhpTag(buffer);
+    if (tag && (!TEXT_DOC.has(ext) || docIsPhp(buffer, tag.at))) {
       findings.push({
         id: "heuristic.php_in_media",
-        name: "PHP code inside a media or document file",
-        severity: "critical",
+        name: tag.confirmed ? "PHP tag inside a media or document file" : "Possible PHP tag inside a media or document file",
+        severity: tag.confirmed ? "critical" : "low",
         category: "webshell",
         line: 1,
-        evidence: `PHP open tag at byte ${at}`,
-        description: "This file pretends to be an image or document but contains runnable PHP, a common way to smuggle a shell past upload filters."
+        evidence: `PHP open tag at byte ${tag.at}`,
+        description: tag.confirmed
+          ? "This file has an image or document name and contains a PHP opening tag. Some uploads hide code this way. Whether a server would run it depends on its settings."
+          : "Three bytes in this file match a short PHP tag, and no readable code follows them. Compressed files can contain these bytes by chance. Compare the file with a trusted copy."
       });
     }
   }
@@ -190,12 +207,13 @@ export function runByteHeuristics(filePath, buffer) {
 export function runHeuristics(file) {
   const findings = [];
   const posix = file.path.toLowerCase().replace(/\\/g, "/");
+  const near = (file.near ?? file.path).replace(/\\/g, "/");
 
   // An executable script sitting in an uploads folder. Two shapes are left
   // alone: a cache page whose only PHP is the die() guard (see onlyGuardPhp),
   // and a file with nothing in it but comments, the "Silence is golden"
   // index.php that stops a folder being listed.
-  if (EXECUTABLE_KINDS.has(file.kind) && UPLOAD_PATH.test(posix) && !onlyGuardPhp(file.text) && !(file.kind === "php" && holdsNoCode(file.text))) {
+  if (EXECUTABLE_KINDS.has(file.kind) && (SITE_UPLOADS.test(posix) || UPLOAD_PATH.test(near)) && !onlyGuardPhp(file.text) && !(file.kind === "php" && holdsNoCode(file.text))) {
     findings.push(mk(
       "heuristic.exec_in_uploads",
       "Executable script in an uploads folder",
@@ -289,6 +307,24 @@ function lineOf(text, pattern) {
     if (text.charCodeAt(i) === 10) line++;
   }
   return line;
+}
+
+/** How many sorted values fall before a limit. */
+export function countBefore(sorted, limit, valueOf = (x) => x) {
+  let low = 0, high = sorted.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (valueOf(sorted[middle]) < limit) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/** Read the line breaks once, then look up the line for any offset. */
+export function lineIndex(text) {
+  const breaks = [];
+  for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) breaks.push(i);
+  return (index) => countBefore(breaks, index) + 1;
 }
 
 /** A short, trimmed snippet of the given line for the report. */

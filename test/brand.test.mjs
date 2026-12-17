@@ -6,12 +6,12 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-test("the brand notice rides on every source module", async () => {
+test("source and CLI files credit JayHackPro and the author", async () => {
   for (const dir of ["src", "bin"]) {
     for (const name of await fs.readdir(path.join(root, dir))) {
       if (!name.endsWith(".js")) continue;
       const text = await fs.readFile(path.join(root, dir, name), "utf8");
-      assert.match(text, /JaySift by JayHackPro/, `${name} is missing the brand notice`);
+      assert.match(text, /JaySift by JayHackPro/, `${name} is missing the publisher credit`);
       assert.match(text, /Designed by Jayden Yoon ZK/, `${name} is missing the author line`);
     }
   }

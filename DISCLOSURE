@@ -1,0 +1,13 @@
+JaySift by JayHackPro®
+
+JaySift is a defensive tool. It reads local copies of websites that you own or have permission to inspect, and reports code that needs a closer look.
+
+What is inside: detection rules that describe harmful code so it can be found. The rules are text patterns. They are never run as code. Other security tools may react to these patterns because they resemble what they describe.
+
+What it does: reads files, matches patterns and file hashes, and compares two copies of a site. The self-test checks two short text samples in memory.
+
+What it does not do: JaySift has no network code, no install script and no runtime dependencies. It starts no other programs. It has no command that moves, changes or deletes a file.
+
+Reports can contain file paths, and verbose reports can include source code. Keep them private.
+
+See SECURITY.md to report a problem or check an earlier version.

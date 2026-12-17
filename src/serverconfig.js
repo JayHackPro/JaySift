@@ -1,10 +1,4 @@
-/*!
- * JaySift by JayHackPro
- * Find and remove web malware, webshells, and backdoors.
- * Released under JayHackPro. Designed by Jayden Yoon ZK.
- * MIT License: use it freely, and keep this notice. The brand stays behind the code.
- * https://github.com/JayHackPro/JaySift
- */
+/*! JaySift by JayHackPro® | Designed by Jayden Yoon ZK | MIT License */
 
 import { evidenceAt } from "./heuristics.js";
 
@@ -79,10 +73,15 @@ export function runServerConfigChecks(kind, text) {
   let searchCond = 0; // line of a pending RewriteCond on a search-engine referrer
 
   for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i];
+    const n = i + 1;
+    // Apache joins a line ending in a backslash to the one after it.
+    const parts = [];
+    while (kind === "htaccess" && i + 1 < lines.length && /\\\r?$/.test(lines[i])) {
+      parts.push(lines[i++].replace(/\\\r?$/, ""));
+    }
+    const raw = parts.join("") + lines[i];
     if (!raw.trim() || comment.test(raw)) continue;
     const line = raw.trim();
-    const n = i + 1;
 
     // auto_prepend_file / auto_append_file, in either file's spelling.
     const prepend = /^(?:php_(?:admin_)?value\s+)?auto_(?:prepend|append)_file\b\s*=?\s*(.*)$/i.exec(line);

@@ -1,12 +1,6 @@
-/*!
- * JaySift by JayHackPro
- * Find and remove web malware, webshells, and backdoors.
- * Released under JayHackPro. Designed by Jayden Yoon ZK.
- * MIT License: use it freely, and keep this notice. The brand stays behind the code.
- * https://github.com/JayHackPro/JaySift
- */
+/*! JaySift by JayHackPro® | Designed by Jayden Yoon ZK | MIT License */
 
-import { promises as fs } from "node:fs";
+import { inspectScanPath, readScanFile, resolveScanPath } from "./read-file.js";
 import path from "node:path";
 
 /**
@@ -23,16 +17,16 @@ import path from "node:path";
 // A WordPress root holds these two side by side.
 const WP_MARKER_FILE = "wp-settings.php";
 const WP_MARKER_DIR = "wp-includes";
-const MAX_ANCESTORS = 16;
+const VERSION_LIMIT = 64 * 1024;
 
 /** Role labels, in the order the report should mention them. */
 export const SITE_ROLES = ["config", "core", "theme", "plugin"];
 
 const ADVICE = {
   config:
-    "This is a WordPress configuration file. Quarantining it takes the site offline. Open it, remove the injected code by hand or rebuild it from wp-config-sample.php, and rotate the database password and salts.",
+    "Changing this WordPress configuration file can take your site offline. Check differences against a trusted copy before editing. If secrets were exposed, replace the database password and salts.",
   core:
-    "This is a WordPress core file. Quarantining it takes the site offline. Replace it with a clean copy of the same version from wordpress.org, or reinstall core.",
+    "This file sits where WordPress keeps core files. Its location cannot show who put it there. Quarantining it takes the site offline. Replace it with a clean copy of the same version from wordpress.org, or reinstall core.",
   theme:
     "This is a theme file. Quarantining it breaks the theme and can blank the site. Reinstall the theme from where you got it, or switch to a default theme first.",
   plugin:
@@ -51,71 +45,65 @@ function toPosix(p) {
   return p.replace(/\\/g, "/");
 }
 
-async function isWordPressRoot(dir) {
-  try {
-    const [f, d] = await Promise.all([
-      fs.stat(path.join(dir, WP_MARKER_FILE)),
-      fs.stat(path.join(dir, WP_MARKER_DIR))
-    ]);
-    return f.isFile() && d.isDirectory();
-  } catch {
-    return false;
-  }
+function versionFrom(buffer) {
+  if (!buffer || buffer.length > VERSION_LIMIT) return null;
+  const match = /\$wp_version\s*=\s*['"](\d+(?:\.\d+){1,3}(?:-[a-zA-Z0-9.-]{1,48})?)['"]/.exec(buffer.toString("utf8"));
+  return match?.[1] ?? null;
 }
 
-/** Read the WordPress version from wp-includes/version.php, or null. */
-export async function readWordPressVersion(root) {
-  try {
-    const text = await fs.readFile(path.join(root, WP_MARKER_DIR, "version.php"), "utf8");
-    const m = /\$wp_version\s*=\s*['"]([^'"]+)['"]/.exec(text);
-    return m ? m[1] : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Find the WordPress installs that contain or sit under the scan targets.
- * Each target is checked, then its ancestors, so scanning only wp-content
- * still knows which site it belongs to. Roots found while walking are added
- * later by the scanner through noteWordPressRoot().
- *
- * @param {string[]} targets
- * @returns {Promise<string[]>} absolute root directories
- */
+/** Inspect only explicitly supplied directories. A file grants no access to siblings. */
 export async function findWordPressRoots(targets) {
+  if (!Array.isArray(targets)) return [];
   const roots = new Set();
   for (const target of targets) {
-    let dir;
     try {
-      const stat = await fs.stat(target);
-      dir = path.resolve(stat.isDirectory() ? target : path.dirname(target));
+      const dir = resolveScanPath(target);
+      if (!(await inspectScanPath(dir)).isDirectory()) continue;
+      const marker = await inspectScanPath(path.join(dir, WP_MARKER_FILE));
+      if (!marker.isFile()) continue;
+      const includes = await inspectScanPath(path.join(dir, WP_MARKER_DIR));
+      if (includes.isDirectory()) roots.add(dir);
     } catch {
-      continue;
-    }
-    for (let i = 0; i < MAX_ANCESTORS; i++) {
-      if (await isWordPressRoot(dir)) {
-        roots.add(dir);
-        break;
-      }
-      const parent = path.dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
+      // Missing or inaccessible markers cannot establish a site.
     }
   }
   return [...roots];
 }
 
-/**
- * Called by the scanner for every file it sees. If this file is the marker
- * of a WordPress install that has not been recorded yet, record its root.
- *
- * @param {string} filePath
- * @param {Set<string>} roots  absolute roots, mutated in place
- */
-export function noteWordPressRoot(filePath, roots) {
-  if (path.basename(filePath) !== WP_MARKER_FILE) return;
-  roots.add(path.resolve(path.dirname(filePath)));
+/** Standalone helper. During scans we reuse bytes already read within the scan limit. */
+export async function readWordPressVersion(root) {
+  try {
+    const dir = resolveScanPath(root);
+    const { dev } = await inspectScanPath(dir);
+    const file = path.join(dir, WP_MARKER_DIR, "version.php");
+    return versionFrom((await readScanFile(file, VERSION_LIMIT, undefined, dev)).buffer);
+  } catch {
+    return null;
+  }
+}
+
+/** Infer sites from entries actually visited. Never look above a scan target. */
+export function wordpressIndex() {
+  const markers = new Set();
+  const includes = new Set();
+  const versions = new Map();
+  return {
+    onOpenDir(dir, target) {
+      if (dir !== target && path.basename(dir) === WP_MARKER_DIR) includes.add(path.dirname(dir));
+    },
+    onFile(file, buffer, target) {
+      if (file === target) return;
+      const name = path.basename(file);
+      if (name === WP_MARKER_FILE) markers.add(path.dirname(file));
+      if (name === "version.php" && path.basename(path.dirname(file)) === WP_MARKER_DIR) {
+        versions.set(path.dirname(path.dirname(file)), versionFrom(buffer));
+      }
+    },
+    sites() {
+      return [...markers].filter(root => includes.has(root)).sort()
+        .map(root => ({ type: "wordpress", root, version: versions.get(root) ?? null }));
+    }
+  };
 }
 
 /**

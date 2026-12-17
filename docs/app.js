@@ -1,6 +1,5 @@
 /*!
- * JaySift landing page by JayHackPro
- * Released under JayHackPro. Designed by Jayden Yoon ZK.
+ * JaySift by JayHackPro® | Designed by Jayden Yoon ZK | MIT License
  * https://github.com/JayHackPro/JaySift
  */
 (() => {
@@ -11,28 +10,7 @@
   const yearEl = document.getElementById("year");
   if (yearEl) yearEl.textContent = String(new Date().getFullYear());
 
-  // Copy to clipboard on the command pills.
-  for (const btn of document.querySelectorAll(".copy-cmd")) {
-    btn.addEventListener("click", async () => {
-      const cmd = btn.getAttribute("data-cmd") || "";
-      try {
-        await navigator.clipboard.writeText(cmd);
-      } catch {
-        const ta = document.createElement("textarea");
-        ta.value = cmd;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        try { document.execCommand("copy"); } catch {}
-        ta.remove();
-      }
-      btn.classList.add("copied");
-      setTimeout(() => btn.classList.remove("copied"), 1600);
-    });
-  }
-
-  // ----- Back to top: reveal the chip once the reader has scrolled a screen.
+  // Show the back-to-top link after one screen.
   const toTop = document.querySelector(".to-top");
   if (toTop) {
     const onScroll = () => toTop.classList.toggle("show", window.scrollY > 620);
@@ -40,11 +18,11 @@
     onScroll();
   }
 
-  // ----- Matrix rain, faint, behind the page.
+  // Background animation.
   const canvas = document.querySelector(".rain");
   if (canvas && !reduced) startRain(canvas);
 
-  // ----- Cursor trail: the pointer drips binary code (0s and 1s).
+  // Cursor trail.
   if (matchMedia("(pointer: fine)").matches && !reduced) startCursorTrail();
 
   function startCursorTrail() {
@@ -174,99 +152,5 @@
       }
     }
     requestAnimationFrame(frame);
-  }
-
-  // ----- The hero terminal: type a command, then stream a scan.
-  const term = document.getElementById("term");
-  const replay = document.querySelector(".term-replay");
-  if (term) {
-    const CMD = "npx jaysift ./public_html";
-    // The JayHackPro startup banner, exactly as the CLI prints it.
-    const ASCII = [
-      "     ██╗ █████╗ ██╗   ██╗██╗  ██╗ █████╗  ██████╗██╗  ██╗██████╗ ██████╗  ██████╗",
-      "     ██║██╔══██╗╚██╗ ██╔╝██║  ██║██╔══██╗██╔════╝██║ ██╔╝██╔══██╗██╔══██╗██╔═══██╗",
-      "     ██║███████║ ╚████╔╝ ███████║███████║██║     █████╔╝ ██████╔╝██████╔╝██║   ██║",
-      "██   ██║██╔══██║  ╚██╔╝  ██╔══██║██╔══██║██║     ██╔═██╗ ██╔═══╝ ██╔══██╗██║   ██║",
-      "╚█████╔╝██║  ██║   ██║   ██║  ██║██║  ██║╚██████╗██║  ██╗██║     ██║  ██║╚██████╔╝",
-      " ╚════╝ ╚═╝  ╚═╝   ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝╚═╝  ╚═╝╚═╝     ╚═╝  ╚═╝ ╚═════╝"
-    ].join("\n");
-    const lines = [
-      { d: 350, html: "" },
-      { d: 260, html: '<span class="t-banner"><span class="t-ascii">' + ASCII + '</span><span class="t-compact">  ▓█ JayHackPro® █▓</span></span>' },
-      { d: 140, html: '<span class="t-sub">  JaySift  ·  find and remove web malware</span><span class="t-dim">   v1.5.0</span>' },
-      { d: 100, html: '<span class="t-dim">  github.com/JayHackPro/JaySift</span>' },
-      { d: 200, html: "" },
-      { d: 420, html: '<span class="t-dim">  Scanned 1,284 files (24.6 MB) in 0.9s</span>' },
-      { d: 140, html: "" },
-      { d: 340, html: '<span class="sv-crit">  CRITICAL </span><span class="t-path">public_html/wp-content/uploads/logo.php</span>' },
-      { d: 90, html: '     <span class="sv-crit">✕</span> Obfuscated eval of a decoded payload<span class="t-dim">:1</span>' },
-      { d: 90, html: '       <span class="t-dim">&lt;?php @eval(base64_decode($_POST["cmd"]));</span>' },
-      { d: 300, html: '<span class="sv-crit">  CRITICAL </span><span class="t-path">public_html/wp-content/uploads/thumb.png</span>' },
-      { d: 90, html: '     <span class="sv-crit">✕</span> PHP code inside a media or document file' },
-      { d: 300, html: '<span class="sv-high">  HIGH     </span><span class="t-path">public_html/index.html</span>' },
-      { d: 90, html: '     <span class="sv-high">▲</span> Hidden or zero-size iframe<span class="t-dim">:42</span>' },
-      { d: 200, html: "" },
-      { d: 120, html: '<span class="t-head">  Summary</span>' },
-      { d: 120, html: '  <span class="sv-crit">critical 2</span>   <span class="sv-high">high 1</span>   <span class="t-dim">medium 0   low 0</span>' },
-      { d: 120, html: '<span class="t-dim">  3 likely malicious (critical or high), 0 worth a look (medium or low), 1,281 clean</span>' },
-      { d: 260, html: "" },
-      { d: 120, html: '<span class="t-ok">  Review the findings, then move them out of the site with <span class="nb">--quarantine</span></span>' }
-    ];
-
-    let timers = [];
-    function clearTimers() { timers.forEach(clearTimeout); timers = []; }
-
-    function renderFinal() {
-      term.innerHTML =
-        '<span class="t-line t-cmd"><span class="g">$</span> ' + escapeHtml(CMD) + "</span>" +
-        lines.map((l) => '<span class="t-line">' + l.html + "</span>").join("");
-    }
-
-    function run() {
-      clearTimers();
-      if (reduced) { renderFinal(); return; }
-      term.innerHTML = "";
-      const cmdLine = document.createElement("span");
-      cmdLine.className = "t-line t-cmd";
-      cmdLine.innerHTML = '<span class="g">$</span> ';
-      const typed = document.createElement("span");
-      cmdLine.appendChild(typed);
-      const caret = document.createElement("span");
-      caret.className = "caret";
-      cmdLine.appendChild(caret);
-      term.appendChild(cmdLine);
-
-      let i = 0;
-      (function type() {
-        if (i <= CMD.length) {
-          typed.textContent = CMD.slice(0, i);
-          i++;
-          timers.push(setTimeout(type, 34));
-        } else {
-          caret.remove();
-          stream(0);
-        }
-      })();
-    }
-
-    function stream(idx, caret) {
-      if (idx >= lines.length) { if (caret) caret.remove(); return; }
-      timers.push(setTimeout(() => {
-        const el = document.createElement("span");
-        el.className = "t-line";
-        el.innerHTML = lines[idx].html || " ";
-        term.appendChild(el);
-        stream(idx + 1, caret);
-      }, lines[idx].d));
-    }
-
-    // The terminal lives in the hero, always on screen, so run it on load
-    // after a short beat, and let the user replay it.
-    if (replay) replay.addEventListener("click", run);
-    if (reduced) { renderFinal(); } else { setTimeout(run, 450); }
-  }
-
-  function escapeHtml(s) {
-    return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
 })();

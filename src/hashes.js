@@ -1,57 +1,45 @@
-/*!
- * JaySift by JayHackPro
- * Find and remove web malware, webshells, and backdoors.
- * Released under JayHackPro. Designed by Jayden Yoon ZK.
- * MIT License: use it freely, and keep this notice. The brand stays behind the code.
- * https://github.com/JayHackPro/JaySift
- */
+/*! JaySift by JayHackPro® | Designed by Jayden Yoon ZK | MIT License */
+import { createHash } from "node:crypto";
 
-import crypto from "node:crypto";
+const EICAR_DIGEST = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f";
+const TEST_FILE = Object.freeze({
+  name: "EICAR antivirus test file",
+  severity: "medium",
+  category: "test",
+  description: "This is the harmless EICAR antivirus test file. Its presence alone does not indicate an infection."
+});
+const CUSTOM_NAME = "SHA-256 list match";
 
-/**
- * Known-bad file hashes. Signature rules catch families and copies; an exact
- * hash catches a specific known file with no false positives at all. The set
- * ships small and is meant to grow, and a team can extend it at runtime with
- * --hashes myfile.txt (one "sha256  label" per line).
- *
- * The seed entry is the EICAR test file, the harmless string the whole
- * industry uses to prove a scanner is wired up correctly.
- */
-export const KNOWN_BAD = new Map([
-  [
-    "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f",
-    { name: "EICAR antivirus test file", severity: "medium", category: "test" }
-  ]
-]);
+// Keep the legacy export and rule ID for existing callers. The only built-in
+// digest identifies a test file. User lists supply the other matches.
+export const KNOWN_BAD = new Map([[EICAR_DIGEST, TEST_FILE]]);
 
-/** SHA-256 of a buffer, lowercase hex. */
 export function sha256(buffer) {
-  return crypto.createHash("sha256").update(buffer).digest("hex");
+  return createHash("sha256").update(buffer).digest("hex");
 }
 
-/**
- * Look a file's hash up in the known-bad set (plus any extra entries loaded
- * from a user file). Returns a finding-shaped object or null.
- */
 export function matchHash(buffer, extra) {
-  const digest = sha256(buffer);
-  const hit = (extra && extra.get(digest)) || KNOWN_BAD.get(digest);
+  return matchDigest(sha256(buffer), extra);
+}
+
+export function matchDigest(digest, extra) {
+  if (!/^[0-9a-f]{64}$/.test(digest)) return null;
+  const testFile = digest === EICAR_DIGEST;
+  const hit = testFile ? TEST_FILE : extra?.get(digest);
   if (!hit) return null;
   return {
     id: "hash.known_bad",
-    name: hit.name || "Known-bad file",
-    severity: hit.severity || "critical",
-    category: hit.category || "known",
+    name: hit.name || CUSTOM_NAME,
+    severity: "medium",
+    category: testFile ? "test" : "known",
     line: 1,
-    evidence: `sha256:${digest}`,
-    description: "This file matches a known-bad hash exactly, an unambiguous detection."
+    evidence: "sha256:" + digest,
+    description: testFile ? TEST_FILE.description :
+      "The file matches a SHA-256 digest in your list. Check why the digest was listed and whether you expect this file."
   };
 }
 
-/**
- * Parse an extra hash list. Each non-empty, non-comment line is a lowercase
- * sha256, optional whitespace, then an optional label.
- */
+/** Read one SHA-256 digest and optional label per line. */
 export function parseHashList(text) {
   const map = new Map();
   for (const rawLine of String(text).split("\n")) {
@@ -59,7 +47,7 @@ export function parseHashList(text) {
     if (!line || line.startsWith("#")) continue;
     const match = line.match(/^([0-9a-f]{64})(?:\s+(.*))?$/i);
     if (!match) continue;
-    map.set(match[1].toLowerCase(), { name: (match[2] || "Known-bad file").trim(), severity: "critical", category: "known" });
+    map.set(match[1].toLowerCase(), { name: match[2] || CUSTOM_NAME, severity: "medium", category: "known" });
   }
   return map;
 }

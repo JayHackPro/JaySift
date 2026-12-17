@@ -17,14 +17,14 @@ test("a wide terminal gets the full block wordmark", () => {
 
 test("a narrow terminal gets a compact banner that never wraps", () => {
   const rows = visibleRows(renderBanner({ subtitle: "JaySift", cols: 60 }));
-  assert.ok(rows.some((l) => l.includes("JayHackPro")), "still names the brand");
+  assert.ok(rows.some((l) => l.includes("JayHackPro")), "expected JayHackPro in the compact banner");
   assert.ok(rows.every((l) => l.length <= 60), "fits the width");
 });
 
 test("the subtitle, version, and url are shown", () => {
-  const out = strip(renderBanner({ subtitle: "JaySift  ·  find and remove web malware", version: "1.2.0", url: "github.com/JayHackPro/JaySift", cols: 100 }));
+  const out = strip(renderBanner({ subtitle: "JaySift  ·  website file review", version: "1.2.0", url: "github.com/JayHackPro/JaySift", cols: 100 }));
   assert.match(out, /JaySift/);
-  assert.match(out, /find and remove web malware/);
+  assert.match(out, /website file review/);
   assert.match(out, /v1\.2\.0/);
   assert.match(out, /github\.com\/JayHackPro\/JaySift/);
 });

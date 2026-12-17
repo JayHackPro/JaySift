@@ -1,12 +1,6 @@
-/*!
- * JaySift by JayHackPro
- * Find and remove web malware, webshells, and backdoors.
- * Released under JayHackPro. Designed by Jayden Yoon ZK.
- * MIT License: use it freely, and keep this notice. The brand stays behind the code.
- * https://github.com/JayHackPro/JaySift
- */
+/*! JaySift by JayHackPro® | Designed by Jayden Yoon ZK | MIT License */
 
-import { evidenceAt } from "./heuristics.js";
+import { evidenceAt, lineIndex } from "./heuristics.js";
 
 /**
  * Calls made by name.
@@ -24,6 +18,14 @@ import { evidenceAt } from "./heuristics.js";
  * which variables hold a fixed string, joining the pieces the way PHP would,
  * and report when a string that names a command or code function is called,
  * or passed as a callback, on something the visitor sent.
+ *
+ * The visitor may also send the name itself:
+ *
+ *     $f = $_GET['f'];                             any function at all
+ *     $f($_GET['c']);                              on anything at all
+ *
+ * That is reported too, unless the code compares the name with a fixed one
+ * or looks it up in a list first, as a page that offers a few actions does.
  *
  * Nothing is ever run. The file is only read, split into names, strings and
  * punctuation, and compared.
@@ -80,6 +82,15 @@ const isSanitizer = (name) =>
   SANITIZERS.has(name) || name.startsWith("sanitize_") || name.startsWith("esc_") || name.startsWith("is_");
 const CASTS = new Set(["int", "integer", "float", "double", "bool", "boolean"]);
 
+// Functions that hand back the text they were given, at most unwrapped.
+const UNWRAP = new Set([
+  "trim", "ltrim", "rtrim", "strtolower", "strtoupper", "stripslashes", "wp_unslash", "urldecode",
+  "rawurldecode", "base64_decode", "hex2bin", "strrev", "str_rot13"
+]);
+// Functions that look a value up in a list.
+const LOOKUPS = new Set(["in_array", "array_key_exists", "array_search"]);
+const EQUALITY = new Set(["==", "===", "!=", "!==", "<>"]);
+
 const CONTROL = new Set(["if", "elseif", "while", "for", "foreach", "switch"]);
 const CLASSLIKE = new Set(["class", "interface", "trait", "enum"]);
 const END_ALT = new Set(["endif", "endwhile", "endfor", "endforeach", "endswitch"]);
@@ -102,6 +113,14 @@ const FINDINGS = {
     category: "exec",
     description:
       "A function that runs a command or runs text as code is handed, as a name in a string, to a function that calls it back, and what it is called on comes from the visitor. It is a command call with the function's name kept away from the bracket."
+  },
+  chosen: {
+    id: "php.request_chosen_function",
+    name: "Function chosen by the request and called on request input",
+    severity: "high",
+    category: "backdoor",
+    description:
+      "The visitor sends the name of a function and what it is called on, so they can run any PHP function they like. The file doesn't check the name against a fixed list first."
   }
 };
 
@@ -383,7 +402,7 @@ function analyze(src, regions, ends) {
   let closedFrom = -1;
   let conditional = false; // inside a statement that hangs off an if or a loop without braces
 
-  const assign = (name, vals, tainted) => {
+  const assign = (name, vals, tainted, chosen = false) => {
     let list = scope.vars.get(name);
     if (!list) scope.vars.set(name, (list = []));
     if (!conditional) {
@@ -394,7 +413,7 @@ function analyze(src, regions, ends) {
         if (p === here || p.startsWith(here + "/")) list.splice(i, 1);
       }
     }
-    list.push({ path: scope.path, vals, tainted });
+    list.push({ path: scope.path, vals, tainted, chosen });
     if (list.length > 16) list.shift();
   };
   const constVals = (name) => {
@@ -410,6 +429,16 @@ function analyze(src, regions, ends) {
   const isTainted = (name) => {
     const list = scope.vars.get(name);
     return !!list && list.some((entry) => entry.tainted);
+  };
+
+  /** Is what the variable holds the visitor's own text, whole and unchecked? */
+  const isChosen = (name) => {
+    const list = scope.vars.get(name);
+    return !!list && list.some((entry) => entry.chosen);
+  };
+  /** The code has compared the value with a fixed one, or looked it up in a list. */
+  const checked = (name) => {
+    for (const entry of scope.vars.get(name) || []) entry.chosen = false;
   };
 
   const openBlock = (kind, at = -1) => {
@@ -524,6 +553,50 @@ function analyze(src, regions, ends) {
     return false;
   };
 
+  /** Are the tokens in [lo, hi) a request value and nothing else, so that the visitor picks the whole text? */
+  const wholeRequest = (lo, hi, deep = 0) => {
+    if (hi <= lo || hi - lo > 200 || deep > 8) return false;
+    // a ?? b and a ? b : c may be either; a ? b : c is never its condition.
+    let depth = 0;
+    let start = lo;
+    const pieces = [];
+    for (let j = lo; j < hi; j++) {
+      const t = T[j];
+      if (t === LP || t === LB || t === LC) depth++;
+      else if (t === RP || t === RB || t === RC) depth--;
+      else if (depth === 0 && (t === OTHER || t === COLON)) {
+        const op = src.slice(S[j], E[j]);
+        if (op !== "?" && op !== "??" && op !== ":") return false;
+        if (op !== "?" || T[j + 1] === COLON) pieces.push([start, j]);
+        start = j + 1;
+      }
+    }
+    if (pieces.length || start !== lo) {
+      pieces.push([start, hi]);
+      return pieces.some(([a, b]) => wholeRequest(a, b, deep + 1));
+    }
+    if (T[lo] === LP) {
+      const end = close(lo, hi);
+      if (end === hi - 1) return wholeRequest(lo + 1, end, deep + 1);
+      return end === lo + 2 && isId(lo + 1, "string") && wholeRequest(end + 1, hi, deep + 1);
+    }
+    if (T[lo] === ID && T[lo + 1] === LP && UNWRAP.has(id(lo)) && close(lo + 1, hi) === hi - 1) {
+      const [a, b] = split(lo + 2, hi - 1)[0];
+      return wholeRequest(a, b, deep + 1);
+    }
+    if (T[lo] !== VAR) return false;
+    const name = varName(lo);
+    const header = name === "_SERVER" && T[lo + 1] === LB && T[lo + 2] === STR && /^["']HTTP_/i.test(src.substr(S[lo + 2], 6));
+    if (!REQUEST_VARS.has(name) && !header && !isChosen(name)) return false;
+    let j = lo + 1;
+    while (j < hi && T[j] === LB) {
+      const end = close(j, hi);
+      if (end === -1) return false;
+      j = end + 1;
+    }
+    return j === hi;
+  };
+
   /** Where the expression that starts at lo ends. */
   const exprEnd = (lo) => {
     let depth = 0;
@@ -592,7 +665,10 @@ function analyze(src, regions, ends) {
         }
         if (grouping) {
           const end = closeNear(k + 1);
-          if (end !== -1 && dangerous(constOf(open + 1, k)) && fromRequest(k + 2, end)) hits.push({ key: "call", index: S[open] });
+          if (end !== -1 && fromRequest(k + 2, end)) {
+            if (dangerous(constOf(open + 1, k))) hits.push({ key: "call", index: S[open] });
+            else if (wholeRequest(open + 1, k)) hits.push({ key: "chosen", index: S[open] });
+          }
         }
       }
     } else if (t === STR) {
@@ -604,6 +680,13 @@ function analyze(src, regions, ends) {
     } else if (t === VAR) {
       const next = T[k + 1];
       const plain = prev !== ARROW && prev !== STATIC && prev !== DOLLAR;
+      // $f === 'list' or $known[$f]: the name is held against a fixed one or looked up.
+      const fixed = (j) => T[j] === STR && E[j] - S[j] > 2;
+      const equals = (j) => T[j] === OTHER && EQUALITY.has(src.slice(S[j], E[j]));
+      if (plain && ((equals(k + 1) && fixed(k + 2)) || (equals(k - 1) && fixed(k - 2)))) checked(varName(k));
+      else if (prev === LB && next === RB && k > 1 && (T[k - 2] === ID || T[k - 2] === RB || (T[k - 2] === VAR && !REQUEST_VARS.has(varName(k - 2))))) {
+        checked(varName(k));
+      }
       if (plain && (next === ASSIGN || next === APPEND || next === OPASSIGN)) {
         if (braces[braces.length - 1] !== "class") {
           const name = varName(k);
@@ -614,7 +697,7 @@ function analyze(src, regions, ends) {
             const had = constVals(name);
             const more = constOf(lo, hi);
             assign(name, had && more ? cross(had, more) : null, isTainted(name) || fromRequest(lo, hi));
-          } else assign(name, constOf(lo, hi), fromRequest(lo, hi));
+          } else assign(name, constOf(lo, hi), fromRequest(lo, hi), wholeRequest(lo, hi));
         }
         k += 2;
         continue;
@@ -630,9 +713,20 @@ function analyze(src, regions, ends) {
       }
       // $f($x): a variable, called. Not a method, not a class being made.
       if (plain && next === LP && !(prev === ID && (id(k - 1) === "new" || id(k - 1) === "function" || id(k - 1) === "fn"))) {
-        if (dangerous(constVals(varName(k)))) {
+        const named = dangerous(constVals(varName(k)));
+        if (named || isChosen(varName(k))) {
           const end = closeNear(k + 1);
-          if (end !== -1 && fromRequest(k + 2, end)) hits.push({ key: "call", index: S[k] });
+          if (end !== -1 && fromRequest(k + 2, end)) hits.push({ key: named ? "call" : "chosen", index: S[k] });
+        }
+      }
+      // $_POST['f']($x), or the same out of a copy of the array. Where $x is
+      // itself $_POST[...], php.variable_function_input has it.
+      if (plain && next === LB && (REQUEST_VARS.has(varName(k)) || isChosen(varName(k)))) {
+        const end = close(k + 1, Math.min(n, k + 40));
+        if (end !== -1 && T[end + 1] === LP) {
+          const own = REQUEST_VARS.has(varName(k)) && T[end + 2] === VAR && REQUEST_VARS.has(varName(end + 2));
+          const last = closeNear(end + 1);
+          if (!own && last !== -1 && fromRequest(end + 2, last)) hits.push({ key: "chosen", index: S[k] });
         }
       }
     } else if (t === ID && prev !== ARROW && prev !== STATIC) {
@@ -664,7 +758,7 @@ function analyze(src, regions, ends) {
             for (const used of uses) {
               const vals = constVals(used);
               const tainted = isTainted(used);
-              if (vals || tainted) child.vars.set(used, [{ path: "0", vals, tainted }]);
+              if (vals || tainted) child.vars.set(used, [{ path: "0", vals, tainted, chosen: isChosen(used) }]);
             }
             braces.push("fn");
             opens.push(j);
@@ -708,7 +802,8 @@ function analyze(src, regions, ends) {
             }
             if (as !== -1) {
               const tainted = fromRequest(k + 2, as);
-              for (let j = as + 1; j < end; j++) if (T[j] === VAR) assign(varName(j), null, tainted);
+              const chosen = wholeRequest(k + 2, as);
+              for (let j = as + 1; j < end; j++) if (T[j] === VAR) assign(varName(j), null, tainted, chosen);
             }
           }
         }
@@ -725,11 +820,16 @@ function analyze(src, regions, ends) {
       } else if (next === LP && !(prev === ID && (id(k - 1) === "function" || id(k - 1) === "new"))) {
         // Not a function being declared under one of these names, nor a class being made.
         const end = TAKERS.has(name) || name === "filter_var" ? closeNear(k + 1) : -1;
+        if (LOOKUPS.has(name) && T[k + 2] === VAR) checked(varName(k + 2));
         if (end !== -1 && TAKERS.has(name)) {
           const args = split(k + 2, end);
           const at = TAKERS.get(name);
-          if (args.length > at && dangerous(constOf(args[at][0], args[at][1]))) {
-            if (args.some(([a, b], i) => i !== at && fromRequest(a, b))) hits.push({ key: "callback", index: S[k] });
+          if (args.length > at && args.some(([a, b], i) => i !== at && fromRequest(a, b))) {
+            const [a, b] = args[at];
+            // call_user_func($_GET['f'], ...) has a rule of its own.
+            const own = name.startsWith("call_user_func") && T[a] === VAR && REQUEST_VARS.has(varName(a));
+            if (dangerous(constOf(a, b))) hits.push({ key: "callback", index: S[k] });
+            else if (!own && wholeRequest(a, b)) hits.push({ key: "chosen", index: S[k] });
           }
         } else if (end !== -1 && name === "filter_var") {
           // filter_var($x, FILTER_CALLBACK, array('options' => 'system'))
@@ -765,21 +865,13 @@ function looseRegions(text) {
   return regions.length ? regions : [[0, text.length]];
 }
 
-function lineAt(text, index) {
-  let line = 1;
-  for (let i = 0; i < index && i < text.length; i++) {
-    if (text.charCodeAt(i) === 10) line++;
-  }
-  return line;
-}
-
 /**
  * Run the calls-by-name checks on one PHP file.
  *
  * @param {string} text  the file as it is on disk
  * @param {{masked:string, sure:boolean, strings:Array<[number,number]>, blocks:Array<[number,number]>}} php  from readPhp()
  */
-export function runPhpCalls(text, php) {
+export function runPhpCalls(text, php, onPartial) {
   // Every finding here needs request input, so a file without any is done.
   if (!REQUEST.test(text)) return [];
 
@@ -790,13 +882,15 @@ export function runPhpCalls(text, php) {
     // everything between any kind of open tag and its close.
     if (!php.sure) hits.push(...analyze(text, looseRegions(text), null));
   } catch {
+    onPartial?.();
     return [];
   }
 
+  const lineAt = lineIndex(text);
   const byKey = new Map();
   for (const hit of hits.sort((a, b) => a.index - b.index)) {
     if (!byKey.has(hit.key)) byKey.set(hit.key, new Set());
-    byKey.get(hit.key).add(lineAt(text, hit.index));
+    byKey.get(hit.key).add(lineAt(hit.index));
   }
   const findings = [];
   for (const [key, lineSet] of byKey) {

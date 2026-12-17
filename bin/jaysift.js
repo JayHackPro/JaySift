@@ -1,65 +1,55 @@
 #!/usr/bin/env node
-/*!
- * JaySift by JayHackPro
- * Find and remove web malware, webshells, and backdoors.
- * Released under JayHackPro. Designed by Jayden Yoon ZK.
- * MIT License: use it freely, and keep this notice. The brand stays behind the code.
- * https://github.com/JayHackPro/JaySift
- */
+/*! JaySift by JayHackPro® | Designed by Jayden Yoon ZK | MIT License */
 
-import { promises as fs, existsSync } from "node:fs";
+import { constants, promises as fs } from "node:fs";
+import { inspectScanPath, readScanFile } from "../src/read-file.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { actionProblem, comparisonOutput, display, scanExitCode } from "../src/review.js";
+import { compareCopies } from "../src/compare.js";
 import { scan } from "../src/scanner.js";
-import { DEFAULT_SKIP_DIRS } from "../src/walk.js";
 import { parseHashList } from "../src/hashes.js";
-import {
-  quarantineFiles,
-  restoreFiles,
-  listQuarantine,
-  purgeQuarantine,
-  QUARANTINE_DIR,
-  defaultVaultDir
-} from "../src/quarantine.js";
 import { formatHuman, toJson, summaryLine } from "../src/report.js";
 import { renderBanner } from "../src/banner.js";
 import { selfTest } from "../src/selftest.js";
-import { color, setColor, severityColor } from "../src/colors.js";
+import { color, setColor } from "../src/colors.js";
 
 const SEVERITIES = ["critical", "high", "medium", "low"];
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-/** The JayHackPro brand banner, with the JaySift subtitle. */
 function brandBanner(v) {
   return renderBanner({
-    subtitle: "JaySift  ·  find and remove web malware",
+    subtitle: "JaySift  ·  website file review",
     version: v,
     url: "github.com/JayHackPro/JaySift"
   });
 }
 
 async function version() {
+  // This is our own manifest. Some package managers install it as a hard link.
+  const manifest = await fs.open(path.join(here, "..", "package.json"), constants.O_RDONLY);
+  let v;
   try {
-    const pkg = JSON.parse(await fs.readFile(path.join(here, "..", "package.json"), "utf8"));
-    return pkg.version || "0.0.0";
-  } catch {
-    return "0.0.0";
+    v = JSON.parse(await manifest.readFile("utf8")).version;
+  } finally {
+    await manifest.close();
   }
+  if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(v)) throw new Error("Invalid package version");
+  return v;
 }
 
 const BOOLEAN_FLAGS = new Set([
-  "quarantine", "restore", "list", "purge", "selftest",
-  "json", "follow-symlinks", "no-color", "verbose", "dry-run",
-  "yes", "help", "version", "banner", "no-banner"
+  "selftest",
+  "json", "no-color", "verbose",
+  "help", "version", "banner", "no-banner"
 ]);
-const VALUE_FLAGS = new Set(["min-severity", "quarantine-severity", "ignore-rule", "hashes", "max-size", "vault", "include"]);
+const VALUE_FLAGS = new Set(["compare", "min-severity", "ignore-rule", "hashes", "max-size", "include"]);
 const LIST_FLAGS = new Set(["ignore-rule", "include"]);
-const ALIASES = { h: "help", V: "version", v: "verbose", q: "quarantine", j: "json" };
+const ALIASES = { h: "help", V: "version", v: "verbose", j: "json" };
 
 // A website address is not something JaySift can open. It reads files.
 const LOOKS_LIKE_URL = /^[a-z][a-z0-9+.-]*:\/\//i;
 const LOOKS_LIKE_HOST = /^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/.*)?$/i;
-const GUIDE_URL = "https://github.com/JayHackPro/JaySift#scan-a-wordpress-site";
 
 function parseArgs(argv) {
   const flags = { "ignore-rule": [], include: [] };
@@ -82,19 +72,25 @@ function parseArgs(argv) {
       }
       if (VALUE_FLAGS.has(name)) {
         if (value === null) value = argv[++i];
-        if (value === undefined) { bad = `--${name} needs a value`; break; }
-        if (LIST_FLAGS.has(name)) flags[name].push(...value.split(",").map((s) => s.trim()).filter(Boolean));
+        if (!value?.trim() || value.startsWith("-")) { bad = `--${name} needs a value`; break; }
+        if (!LIST_FLAGS.has(name) && Object.hasOwn(flags, name)) { bad = "Repeated option"; break; }
+        if (LIST_FLAGS.has(name)) {
+          const items = value.split(",").map(s => s.trim());
+          if (items.includes("")) { bad = "Empty list entry"; break; }
+          flags[name].push(...items);
+        }
         else flags[name] = value;
       } else if (BOOLEAN_FLAGS.has(name)) {
+        if (value !== null) { bad = "This option does not take a value"; break; }
         flags[name] = true;
       } else {
-        bad = `unknown option --${name}`;
+        bad = "unknown option";
         break;
       }
     } else if (arg.startsWith("-") && arg.length > 1) {
       const short = arg.slice(1);
-      const full = ALIASES[short];
-      if (!full) { bad = `unknown option -${short}`; break; }
+      const full = Object.hasOwn(ALIASES, short) && ALIASES[short];
+      if (!full) { bad = "unknown option"; break; }
       flags[full] = true;
     } else {
       positionals.push(arg);
@@ -103,69 +99,31 @@ function parseArgs(argv) {
   return { flags, positionals, bad };
 }
 
-function helpText(v) {
-  return `
-  ${color.bold("Find and remove web malware, webshells, and backdoors.")}
-
-  ${color.bold("Usage")}
-    jaysift [paths...] [options]
-
-  ${color.bold("Scan")}   ${color.dim("(read-only, nothing is changed)")}
-    jaysift ./public_html            scan a folder
-    jaysift file.php app/            scan several targets
-    jaysift .                        scan the current folder
-    jaysift . --min-severity high    show only high and critical
-    jaysift . --include vendor       also scan a folder skipped by name
-    jaysift . --json > report.json   machine-readable output
-    jaysift . --verbose              include rule ids and references
-
-  ${color.bold("Websites")}
-    JaySift reads files on disk. It does not connect to a URL.
-    To check a live site, run it on the server over SSH, or on a copy of
-    the site downloaded with SFTP or a backup. WordPress files that are
-    flagged are marked, with advice to replace rather than only remove.
-    ${color.dim(GUIDE_URL)}
-
-  ${color.bold("Remove")}   ${color.dim("(safe: files are moved, never deleted)")}
-    jaysift . --quarantine           move critical and high findings into a local vault
-    jaysift . --quarantine --dry-run preview what would move
-    jaysift . --quarantine --quarantine-severity low
-                                     move medium and low findings too
-    jaysift --list                   show what is in the vault
-    jaysift --restore                put every quarantined file back
-    jaysift --restore <id>           put one file back
-    jaysift --purge --yes            permanently delete the vault (last resort)
-
-  ${color.bold("Prove it works")}
-    jaysift --selftest               detect the EICAR test file end to end
-
-  ${color.bold("Options")}
-    --min-severity <level>   critical | high | medium | low
-    --quarantine-severity <level>
-                             lowest severity --quarantine moves (default high)
-    --ignore-rule <id,...>   silence one or more rules
-    --include <dir,...>      scan folders skipped by name, or "all"
-                             (skipped: ${[...DEFAULT_SKIP_DIRS].join(" ")})
-    --hashes <file>          add known-bad sha256 hashes (one per line)
-    --max-size <MB>          skip files larger than this (default 5)
-    --vault <dir>            quarantine folder (default ${QUARANTINE_DIR} in the
-                             folder you run from; keep it outside the website)
-    --follow-symlinks        follow symbolic links (off by default)
-    --dry-run                show actions without changing anything
-    --json                   output JSON
-    --no-color               plain text
-    --no-banner              hide the startup banner
-    --banner                 print the banner and exit
-    -v, --verbose            more detail
-    -V, --version            print version
-    -h, --help               this help
-
-  ${color.bold("Exit codes")}   ${color.dim("0 clean   1 something was flagged   2 error")}
-
-  ${color.dim("JayHackPro®  Let's make the world a better place.")}
-  ${color.dim("https://github.com/JayHackPro/JaySift")}
-`;
-}
+const helpText = [
+  "JaySift  ·  website file review",
+  "",
+  "Usage",
+  "  jaysift <file or folder> [more paths] [options]",
+  "  jaysift --compare <trusted folder> <snapshot folder>",
+  "  jaysift --selftest      Check hash matching in memory",
+  "",
+  "Use separate, stable local copies. JaySift skips links and never repairs files.",
+  "  --max-size <MiB>        Per-file limit (default 5, maximum 64)",
+  "  --min-severity <level>  low, medium, high or critical",
+  "  --ignore-rule <IDs>     Skip named rules, separated by commas",
+  "  --include <names>       Scan skipped folders by name, or all",
+  "  --hashes <file>         Local SHA-256 list, one per line (up to 1 MiB)",
+  "  --json, -j              Machine-readable report with private paths",
+  "  --verbose, -v           Include private source excerpts",
+  "  --no-color, --no-banner, --version, --help",
+  "",
+  "Exit 0  No matches or differences in a complete check",
+  "Exit 1  Findings or differences to review",
+  "Exit 2  Error, incomplete check, or limited scan with no visible findings",
+  "The scan stops at 50,000 entries, 2 GiB of reads, 64 folder levels,",
+  "32 MiB of paths or 25,000 findings. Hard-linked files are skipped.",
+  "A match needs review. A scan can miss threats."
+].join("\n") + "\n";
 
 function fail(message) {
   process.stderr.write(color.red("  error: ") + message + "\n");
@@ -175,189 +133,99 @@ function fail(message) {
 
 /** Someone passed a website address. Say plainly what JaySift can do instead. */
 function failUrl(target) {
-  const host = target.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/\/.*$/, "") || "example.com";
-  const lines = [
-    `JaySift scans files on disk. It cannot connect to ${target}.`,
-    "  To check that site, run JaySift where its files are:",
-    color.brand(`    on the server, over SSH      jaysift /var/www/${host}/public_html`),
-    color.brand(`    or on a downloaded copy      jaysift ~/Downloads/${host}`),
-    "  Get the files with SFTP, your host's file manager, or a full site backup.",
-    color.dim(`  Guide: ${GUIDE_URL}`)
-  ];
-  fail(lines.join("\n"));
+  fail("JaySift scans files on disk and cannot connect to a URL. Use a separate offline copy of your website.");
 }
 
 async function main() {
   const { flags, positionals, bad } = parseArgs(process.argv.slice(2));
   if (flags["no-color"] || flags.json) setColor(false);
 
+  if (bad) return fail(display(bad));
+  const problem = actionProblem(flags, positionals);
+  if (problem) return fail(problem);
   const v = await version();
   if (flags.banner) { process.stdout.write(brandBanner(v) + "\n"); return; }
-  if (flags.help) { process.stdout.write(brandBanner(v) + helpText(v) + "\n"); return; }
+  if (flags.help) { process.stdout.write(helpText); return; }
   if (flags.version) { process.stdout.write(v + "\n"); return; }
-  if (bad) { fail(bad); return; }
+  if (flags.compare) {
+    if (positionals.length !== 1 || [flags.compare, ...positionals].some(t => LOOKS_LIKE_URL.test(t))) {
+      return fail("Choose a trusted backup and one separate local site folder.");
+    }
+    const result = await compareCopies(flags.compare, positionals[0]);
+    const { code, output } = comparisonOutput(result, v, flags.json);
+    process.stdout.write(output);
+    process.exitCode = code;
+    return;
+  }
 
-  const vaultDir = flags.vault || defaultVaultDir();
-
-  // ----- Vault management modes
-  if (flags.selftest) return runSelfTest(flags, v);
-  if (flags.list) return runList(vaultDir, flags);
-  if (flags.restore) return runRestore(vaultDir, positionals, flags);
-  if (flags.purge) return runPurge(vaultDir, positionals, flags);
-
-  // ----- Scan mode
+  if (flags.selftest) {
+    const result = selfTest();
+    process.stdout.write(flags.json ? JSON.stringify(result) + "\n" :
+      (result.passed ? "Both hash checks passed. " : "Hash check failed. ") + result.note + "\n");
+    process.exitCode = result.passed ? 0 : 2;
+    return;
+  }
+  if (!positionals.length) return fail("Choose an offline file or folder to review. No scan started.");
   if (flags["min-severity"] && !SEVERITIES.includes(flags["min-severity"])) {
     return fail(`--min-severity must be one of ${SEVERITIES.join(", ")}`);
   }
-  if (flags["quarantine-severity"] && !SEVERITIES.includes(flags["quarantine-severity"])) {
-    return fail(`--quarantine-severity must be one of ${SEVERITIES.join(", ")}`);
+  let maxBytes;
+  if (flags["max-size"]) {
+    const mb = Number(flags["max-size"]);
+    if (!/^(?:\d+\.?\d*|\.\d+)$/.test(flags["max-size"]) || !Number.isFinite(mb) || mb <= 0 || mb > 64) return fail("--max-size must be greater than zero and at most 64 MiB");
+    maxBytes = Math.round(mb * 1024 * 1024);
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 64 * 1024 * 1024) {
+      return fail("Choose a size limit between one byte and 64 MiB.");
+    }
+  }
+
+  const targets = positionals;
+  for (const t of targets) {
+    if (LOOKS_LIKE_URL.test(t)) return failUrl(t);
+    try {
+      const stat = await inspectScanPath(t);
+      if (!stat.isFile() && !stat.isDirectory()) return fail("Choose an ordinary local file or folder without links.");
+    } catch {
+      if (LOOKS_LIKE_HOST.test(t)) return failUrl(t);
+      return fail("no such file or folder, or the path is unavailable");
+    }
   }
 
   let extraHashes;
   if (flags.hashes) {
     try {
-      extraHashes = parseHashList(await fs.readFile(flags.hashes, "utf8"));
-    } catch (err) {
-      return fail(`could not read hash list ${flags.hashes}: ${err.message}`);
-    }
-  }
-
-  let maxBytes;
-  if (flags["max-size"]) {
-    const mb = Number(flags["max-size"]);
-    if (!Number.isFinite(mb) || mb <= 0) return fail("--max-size must be a positive number of megabytes");
-    maxBytes = Math.round(mb * 1024 * 1024);
-  }
-
-  const targets = positionals.length ? positionals : ["."];
-  for (const t of targets) {
-    if (LOOKS_LIKE_URL.test(t)) return failUrl(t);
-    try {
-      await fs.access(t);
+      const { buffer } = await readScanFile(flags.hashes, 1024 * 1024);
+      const lines = new TextDecoder("utf-8", { fatal: true }).decode(buffer).split("\n");
+      if (lines.some(line => line.length > 512 || !/^(?:#.*|[a-f0-9]{64}(?:\s+.*)?)?$/i.test(line.trim()))) {
+        return fail("Check the hash list. Each entry needs a SHA-256 digest and an optional short label.");
+      }
+      extraHashes = parseHashList(lines.join("\n"));
+      if (!extraHashes.size) return fail("The hash list contains no entries.");
     } catch {
-      if (LOOKS_LIKE_HOST.test(t)) return failUrl(t);
-      return fail(`no such file or folder: ${t}`);
+      return fail("Choose a readable local hash list of up to 1 MiB without links.");
     }
   }
-
   const result = await scan(targets, {
     ignoreRules: new Set(flags["ignore-rule"]),
     includeDirs: flags.include,
     extraHashes,
     maxBytes,
     minSeverity: flags["min-severity"],
-    followSymlinks: Boolean(flags["follow-symlinks"])
+    includeEvidence: flags.verbose === true,
+    followSymlinks: false
   });
 
   const showBanner = !flags.json && !flags["no-banner"];
 
-  // Quarantine moves critical and high findings. Medium and low are reasons
-  // to look at a file, so they stay put unless --quarantine-severity says so.
-  let quarantine = null;
-  if (flags.quarantine && result.flagged.length) {
-    quarantine = await quarantineFiles(result.flagged, {
-      vaultDir,
-      dryRun: Boolean(flags["dry-run"]),
-      minSeverity: flags["quarantine-severity"]
-    });
-    if (flags["dry-run"] && !flags.json) {
-      if (showBanner) process.stdout.write(brandBanner(v));
-      process.stdout.write(formatHuman(result, { verbose: flags.verbose, header: !showBanner }));
-      const left = quarantine.skipped.length
-        ? ` and leave ${quarantine.skipped.length} file(s) with lesser findings in place`
-        : "";
-      process.stdout.write(
-        "\n  " + color.yellow(color.bold("Dry run")) +
-        color.dim(` would move ${quarantine.moved.length} file(s) into ${path.resolve(quarantine.vaultDir)}${left}. Nothing was changed.`) + "\n\n"
-      );
-      process.exitCode = 1;
-      return;
-    }
-    if (quarantine.failed.length && !flags.json) {
-      for (const f of quarantine.failed) process.stderr.write(color.red("  could not quarantine ") + f.path + ": " + f.error + "\n");
-    }
-  }
-
   if (flags.json) {
-    process.stdout.write(toJson(result, { version: v, quarantine }) + "\n");
+    process.stdout.write(toJson(result, { version: v, verbose: flags.verbose }) + "\n");
   } else {
     if (showBanner) process.stdout.write(brandBanner(v));
-    process.stdout.write(formatHuman(result, { verbose: flags.verbose, quarantine, header: !showBanner }));
+    process.stdout.write(formatHuman(result, { verbose: flags.verbose, header: !showBanner }));
     process.stderr.write(color.dim("  " + summaryLine(result)) + "\n");
   }
 
-  process.exitCode = result.flagged.length ? 1 : 0;
+  process.exitCode = scanExitCode(result);
 }
 
-async function runSelfTest(flags, v) {
-  const res = await selfTest();
-  if (flags.json) {
-    process.stdout.write(JSON.stringify(res, null, 2) + "\n");
-    process.exitCode = res.passed ? 0 : 1;
-    return;
-  }
-  if (!flags["no-banner"]) process.stdout.write(brandBanner(v));
-  process.stdout.write("  " + color.brand(color.bold("self-test")) + "\n\n");
-  for (const c of res.checks) {
-    const mark = c.ok ? color.green("✔") : color.red("✕");
-    process.stdout.write(`  ${mark} ${c.name}\n     ${color.dim(c.detail)}\n`);
-  }
-  process.stdout.write("\n  " + (res.passed
-    ? color.green(color.bold("All checks passed. JaySift is working."))
-    : color.red(color.bold("Some checks failed."))) + "\n\n");
-  process.exitCode = res.passed ? 0 : 1;
-}
-
-/**
- * Say where the vault was looked for. A vault is made in the folder the
- * quarantine was run from, so from anywhere else it has to be named.
- */
-function noVaultNote(where, emptyWord) {
-  return existsSync(where)
-    ? `The quarantine vault at ${where} ${emptyWord}.`
-    : `There is no quarantine vault at ${where}.\n  A vault is made in the folder --quarantine was run from. Run this from that folder, or name the vault with --vault <dir>.`;
-}
-
-async function runList(vaultDir, flags) {
-  const { entries } = await listQuarantine({ vaultDir });
-  if (flags.json) { process.stdout.write(JSON.stringify(entries, null, 2) + "\n"); return; }
-  const where = path.resolve(vaultDir);
-  if (!entries.length) {
-    process.stdout.write("\n  " + color.dim(noVaultNote(where, "is empty")) + "\n\n");
-    return;
-  }
-  process.stdout.write("\n  " + color.bold(`Quarantine vault (${entries.length})`) + color.dim(`  ${where}`) + "\n\n");
-  for (const e of entries) {
-    const worst = e.reason[0] ? severityColor(e.reason[0].severity)(e.reason[0].severity) : color.dim("unknown");
-    process.stdout.write(`  ${color.dim(e.id)}  ${e.originalPath}\n     ${worst}  ${color.dim(e.quarantinedAt)}\n`);
-  }
-  process.stdout.write("\n  " + color.dim("Restore with  jaysift --restore <id>  or  --restore  for all.") + "\n\n");
-}
-
-async function runRestore(vaultDir, ids, flags) {
-  const res = await restoreFiles({ vaultDir, ids, dryRun: Boolean(flags["dry-run"]) });
-  if (flags.json) { process.stdout.write(JSON.stringify(res, null, 2) + "\n"); return; }
-  if (!res.restored.length) {
-    process.stdout.write("\n  " + color.dim("Nothing to restore. " + noVaultNote(path.resolve(vaultDir), "is empty")) + "\n\n");
-    return;
-  }
-  const word = flags["dry-run"] ? "would restore" : "restored";
-  process.stdout.write("\n  " + color.green(color.bold(`${word} ${res.restored.length} file(s)`)) + "\n");
-  for (const r of res.restored) process.stdout.write("     " + r.path + "\n");
-  for (const f of res.failed) process.stderr.write(color.red("     failed: ") + f.path + " " + f.error + "\n");
-  process.stdout.write("\n");
-}
-
-async function runPurge(vaultDir, ids, flags) {
-  if (!flags.yes) {
-    return fail("purge permanently deletes quarantined files. Re-run with --yes to confirm.");
-  }
-  const res = await purgeQuarantine({ vaultDir, ids });
-  if (flags.json) { process.stdout.write(JSON.stringify(res, null, 2) + "\n"); return; }
-  process.stdout.write("\n  " + color.yellow(color.bold(`purged ${res.purged.length} file(s) permanently`)) + "\n\n");
-}
-
-main().catch((err) => {
-  process.stderr.write(color.red("  JaySift error: ") + (err && err.stack ? err.stack : String(err)) + "\n");
-  process.exitCode = 2;
-});
+main().catch(() => fail("Could not complete the check. Verify the paths and use an offline copy."));
