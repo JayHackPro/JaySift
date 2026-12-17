@@ -45,7 +45,8 @@
         "connectionAttempts": 0,
         "programsStarted": 0,
         "filesWritten": "Only in the self-test's temporary folder, the quarantine folder and, on restore, the original path."
-      }
+      },
+      "npmDualUseDeclaration": false
     },
     {
       "name": "@jayhackpro/jayshield",
@@ -88,6 +89,15 @@
         "connectionAttempts": 0,
         "programsStarted": 0,
         "filesWritten": "Only in the self-test's temporary folder, the quarantine folder and, on restore, the original path."
+      },
+      "comparedWith": {
+        "version": "1.2.0",
+        "programCodeDifference": "The ® after the product name in two places",
+        "changes": "https://github.com/JayHackPro/JaySift/compare/v1.2.0...v1.2.1",
+        "archiveSha256": "f7ccd230520441a6c3da38d6b053290524dafb94b5e6b7fc0db5d0e43f44375d",
+        "onNpm": true,
+        "advisory": null,
+        "asOf": "2026-12-18"
       }
     }
   ]

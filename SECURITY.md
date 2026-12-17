@@ -41,6 +41,16 @@ These are our own checks. We have asked npm to have a different analyst examine 
 
 To find harmful code, JaySift has to carry descriptions of it. These versions also had an optional self-test. It wrote the [EICAR test file](https://www.eicar.org/download-anti-malware-testfile/), which is harmless and made for testing antivirus tools, next to a short sample that resembles a webshell and does nothing. Then it deleted both. Another scanner can mistake either for the real thing. We think that is the likeliest cause.
 
+npm asks security tools to [declare that their contents can look like malware](https://docs.npmjs.com/policies/dual-use/), so they can be told apart from the real thing. Version 1.5.0 didn't have that declaration. JaySift 2 has it.
+
+### The version before 1.2.1
+
+The program code in 1.2.1 is the same as in 1.2.0, apart from the ® after the name and the version number. Both were published on 13 July 2026. As of 18 December 2026, npm still offers 1.2.0 and the advisory database doesn't list it. You can [compare the two versions](https://github.com/JayHackPro/JaySift/compare/v1.2.0...v1.2.1) or run:
+
+```bash
+git diff v1.2.0 v1.2.1 -- src bin
+```
+
 ### Check it yourself
 
 You can rebuild the published package from this repository without running it:
