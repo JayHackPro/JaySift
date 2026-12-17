@@ -2,10 +2,9 @@
 
 JaySift scans local copies of website files for suspicious code. It lists the file, line number and rule behind each finding. For a WordPress site, it can also tell you whether the file belongs to a plugin, a theme or WordPress itself.
 
-> [!WARNING]
-> Do not install or run [JaySift 1.5.0](https://github.com/advisories/GHSA-pv6m-32xh-4r4w) or [the earlier 1.2.1 package](https://github.com/advisories/GHSA-9r6j-mj8j-37g7). GitHub issued malware advisories for both npm releases. Neither advisory lists a patched version.
->
-> If you installed either package, stop using it. From a separate trusted device, revoke and replace any credentials the affected machine could access. See [affected packages and recovery steps](SECURITY.md).
+**Downloads paused.** Do not install or run [1.5.0](https://github.com/advisories/GHSA-pv6m-32xh-4r4w) or [the earlier 1.2.1 release](https://github.com/advisories/GHSA-9r6j-mj8j-37g7). If you installed either one, [follow the recovery steps](SECURITY.md#if-you-installed-either-release).
+
+We’ve asked npm to review both classifications. [See what we checked](https://www.jayhackpro.com/trust#evidence) or [compare the release records](docs/release-evidence.json).
 
 ## Reading an existing report
 
