@@ -19,7 +19,7 @@ JaySift 2 only reads files. It replaces quarantine with a comparison of two copi
 
 - Added two high-severity PHP checks for calls and callbacks that pass request data to functions selected by name. The rule IDs are `php.call_by_name` and `php.callback_by_name`.
 - The PHP parser tracks assignments within their function scope and accounts for variables shared through `use` and `global`.
-- On the original test set, the default scan flagged 9 of 16 variants, up from 7 in 1.5.0. Results for the other 53 files were unchanged. In a separate set of 22 new cases, the scanner flagged 13 of 17 simulated threats and none of the five clean files.
+- On the original test set, the default scan flagged 9 of 16 variants, up from 7 in 1.5.0. Results for the other 53 files were unchanged. In a separate set of 22 new cases, the scanner flagged 13 of 17 simulated threats and none of the five clean files. Across both sets, it flags 51 of 62 simulated threats and 3 of 29 clean files.
 
 ## 1.5.0 (2026-11-17)
 

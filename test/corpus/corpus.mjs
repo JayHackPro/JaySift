@@ -1095,6 +1095,8 @@ const RANK = { critical: 4, high: 3, medium: 2, low: 1 };
  * @param {object} [options]       passed to scan()
  */
 export async function measure(root, scan, options = {}) {
+  // Reports give real paths, and the temporary folder on macOS sits behind a link.
+  root = await fs.realpath(root);
   const result = await scan([root], options);
   const records = result.flagged || result.infected;
   const byPath = new Map();

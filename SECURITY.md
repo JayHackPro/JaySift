@@ -33,7 +33,7 @@ On 18 December 2026 we finished these checks:
 | Connection attempts when run in a sandbox | 0 | 0 |
 | Programs started when run in a sandbox | 0 | 0 |
 
-In the sandbox we loaded each version and ran its scan, self-test, quarantine and restore. Files were written only in the self-test's temporary folder and in the quarantine folder. The recorder we used caught a deliberate connection and a deliberate program start, so it would have seen a real one.
+In the sandbox we loaded each version and ran its scan, self-test, quarantine and restore. Files were written only in the self-test's temporary folder, in the quarantine folder and, on restore, back where they came from. The recorder we used caught a deliberate connection and a deliberate program start, so it would have seen a real one.
 
 These are our own checks. We have asked npm to have a different analyst examine both versions. Both advisories are still in place.
 
